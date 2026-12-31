@@ -229,6 +229,154 @@ pub fn run(data: &str, download: bool) -> Result<String, String> {
     Ok(msg)
 }
 
+/// Called after the new program has repaired the image and opened the device.
+/// A pending boot marker means a helper is waiting to see whether this version starts.
+pub fn booted(data: &str) {
+    let dir = Path::new(data).join("update");
+    if dir.join("boot").exists() {
+        let _ = std::fs::write(dir.join("healthy"), format!("version={}\npid={}\n", env!("CARGO_PKG_VERSION"), std::process::id()));
+        let _ = std::fs::remove_file(dir.join("boot"));
+    }
+}
+
+fn fail(dir: &Path, msg: impl AsRef<str>) -> i32 {
+    let msg = msg.as_ref();
+    let _ = std::fs::write(dir.join("error.txt"), format!("{msg}\n"));
+    eprintln!("update: {msg}");
+    1
+}
+
+#[cfg(target_os = "linux")]
+fn parent_alive(pid: u32) -> bool {
+    let s = match std::fs::read_to_string(format!("/proc/{pid}/stat")) { Ok(s) => s, Err(_) => return false };
+    // the state follows the name in parentheses; a zombie has already ended
+    s.rsplit_once(") ").and_then(|(_, rest)| rest.split(' ').next()).is_some_and(|state| state != "Z" && state != "X")
+}
+#[cfg(target_os = "linux")]
+fn wait_parent(pid: u32, _dir: &Path) -> Result<(), String> {
+    if pid == 0 { return Ok(()); }
+    for _ in 0..300 {
+        if !parent_alive(pid) { return Ok(()); }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err(format!("the running program (process {pid}) did not close"))
+}
+
+/// Swap in the verified program after the old process has gone. This runs in a
+/// copy of the old program kept in storage/update/helper, so it can restore the
+/// old program if the new one does not reach the healthy marker.
+#[cfg(target_os = "linux")]
+pub fn apply_helper(args: &[String]) -> i32 {
+    // --apply-helper <pid> <data> <target> <sha256> -- <launch args...>
+    let (pid, data, target, sha) = match (args.get(1), args.get(2), args.get(3), args.get(4)) {
+        (Some(p), Some(d), Some(t), Some(s)) => (p.parse::<u32>().unwrap_or(u32::MAX), d.as_str(), t.as_str(), s.as_str()),
+        _ => { eprintln!("update: bad apply helper arguments"); return 2; }
+    };
+    let launch: Vec<&str> = args.iter().skip_while(|a| a.as_str() != "--").skip(1).map(String::as_str).collect();
+    let dir = Path::new(data).join("update");
+    let boot = dir.join("boot");
+    let healthy = dir.join("healthy");
+    let asset = dir.join("asset.bin");
+    let pending = dir.join("pending");
+    let _ = std::fs::remove_file(dir.join("error.txt"));
+    let fail = |m: String| fail(&dir, m);
+    if let Err(e) = wait_parent(pid, &dir) { return fail(e); }
+    let data_bytes = match std::fs::read(&asset) { Ok(b) => b, Err(e) => return fail(format!("cannot read {}: {e}", asset.display())) };
+    if sha256_hex(&data_bytes) != sha { return fail("downloaded file no longer matches its SHA256".into()); }
+    let next = std::path::PathBuf::from(format!("{target}.next"));
+    let prev = std::path::PathBuf::from(format!("{target}.previous"));
+    if let Err(e) = std::fs::copy(&asset, &next) { return fail(format!("cannot write {}: {e}", next.display())); }
+    use std::os::unix::fs::PermissionsExt;
+    if let Err(e) = std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o755)) { let _ = std::fs::remove_file(&next); return fail(format!("cannot mark the new program executable: {e}")); }
+    if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&next) { let _ = f.sync_all(); }
+    let _ = std::fs::remove_file(&healthy);
+    if let Err(e) = std::fs::write(&boot, format!("sha256={sha}\n")) { let _ = std::fs::remove_file(&next); return fail(format!("cannot write boot marker: {e}")); }
+    if let Err(e) = std::fs::rename(target, &prev) { let _ = std::fs::remove_file(&next); let _ = std::fs::remove_file(&boot); return fail(format!("cannot move the current program aside: {e}")); }
+    if let Err(e) = std::fs::rename(&next, target) {
+        let _ = std::fs::rename(&prev, target);
+        let _ = std::fs::remove_file(&next);
+        let _ = std::fs::remove_file(&boot);
+        return fail(format!("cannot put the new program in place: {e}"));
+    }
+    let mut child = match std::process::Command::new(target).args(&launch).spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = std::fs::rename(&prev, target);
+            let _ = std::fs::remove_file(&boot);
+            return fail(format!("cannot start the new program: {e}"));
+        }
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut started = false;
+    loop {
+        if healthy.exists() { started = true; break; }
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {}
+            Err(_) => break,
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = std::fs::remove_file(dir.join("helper"));
+    if started {
+        let _ = std::fs::remove_file(&boot);
+        let _ = std::fs::remove_file(&pending);
+        let _ = std::fs::remove_file(&asset);
+        return 0;
+    }
+    let _ = std::fs::remove_file(&healthy);
+    let _ = std::fs::remove_file(&boot);
+    if let Err(e) = std::fs::rename(&prev, target) {
+        return fail(format!("the new program did not start, and the old program could not be restored: {e}"));
+    }
+    let _ = std::process::Command::new(target).args(&launch).spawn();
+    fail("the new program did not start; the previous program was restored".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn apply_helper(_args: &[String]) -> i32 {
+    eprintln!("update: applying updates is not implemented on this platform yet");
+    1
+}
+
+/// Start the helper that replaces this program after this process exits.
+#[cfg(target_os = "linux")]
+pub fn apply(data: &str) -> Result<String, String> {
+    let dir = Path::new(data).join("update");
+    let pending = dir.join("pending");
+    let text = std::fs::read_to_string(&pending).map_err(|e| format!("{}: {e}", pending.display()))?;
+    let sha = text.lines().find_map(|l| l.strip_prefix("sha256=")).ok_or("pending update has no sha256")?.to_string();
+    if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) { return Err("pending update has a bad sha256".into()); }
+    let asset = dir.join("asset.bin");
+    let bytes = std::fs::read(&asset).map_err(|e| format!("{}: {e}", asset.display()))?;
+    if sha256_hex(&bytes) != sha { return Err("downloaded file no longer matches its SHA256".into()); }
+    let target = std::env::current_exe().map_err(|e| format!("cannot find the current program: {e}"))?;
+    if !target.is_file() { return Err(format!("current program {} is not a file", target.display())); }
+    let data_abs = std::path::absolute(data).map_err(|e| format!("{data}: {e}"))?;
+    let helper = dir.join("helper");
+    let part = dir.join("helper.part");
+    std::fs::copy(&target, &part).map_err(|e| format!("cannot copy the helper: {e}"))?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("cannot mark the helper executable: {e}"))?;
+    }
+    std::fs::rename(&part, &helper).map_err(|e| format!("cannot place the helper: {e}"))?;
+    let mut launch = std::env::args().skip(1).filter(|a| !matches!(a.as_str(), "--apply-update" | "--download-update" | "--check-update")).collect::<Vec<_>>();
+    let mut cmd = std::process::Command::new(&helper);
+    cmd.arg("--apply-helper").arg(std::process::id().to_string()).arg(&data_abs).arg(&target).arg(&sha).arg("--").args(&launch);
+    cmd.spawn().map_err(|e| format!("cannot start the update helper: {e}"))?;
+    let _ = std::fs::remove_file(dir.join("error.txt"));
+    Ok(format!("Update helper started for {}. Close TinyDroid-Next now if it is open. The helper checks the file, keeps the previous program, and restores it if the new one does not start healthy.", text.lines().find_map(|l| l.strip_prefix("version=")).unwrap_or("the new version")))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn apply(_data: &str) -> Result<String, String> { Err("applying updates is not implemented on this platform yet".into()) }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,5 +393,54 @@ mod tests {
         assert!(!allowed_url("https://example.com/update.json") && !allowed_url("http://github.com/x"));
         assert!(!allowed_url("https://github.com@evil.example/update.json") && !allowed_url("https://github.com:443@evil.example/x"));
         assert!(allowed_url("https://github.com/SrwR16/tinydroid-next/releases/latest/download/update.json"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn apply_helper_swaps_and_rolls_back() {
+        use std::os::unix::fs::PermissionsExt;
+        // the asset must be what the helper swaps in; make the new script be the asset
+        let base = std::env::temp_dir().join(format!("tinydroid-update-ok-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("data");
+        let dir = data.join("update");
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = base.join("tinydroid");
+        std::fs::write(&target, "#!/bin/sh\necho old >> \"$1\"\n").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let launch = base.join("launch.log");
+        let script = format!("#!/bin/sh\necho \"version={}\\npid=1\\n\" > \"{}/healthy\"\nsleep 0.2\n", env!("CARGO_PKG_VERSION"), dir.display());
+        std::fs::write(dir.join("asset.bin"), script.as_bytes()).unwrap();
+        let sha = sha256_hex(script.as_bytes());
+        std::fs::write(dir.join("pending"), format!("version=0.12.0\nsha256={sha}\n")).unwrap();
+        let args = vec!["--apply-helper".into(), "0".into(), data.to_string_lossy().into_owned(), target.to_string_lossy().into_owned(), sha, "--".into(), launch.to_string_lossy().into_owned()];
+        assert_eq!(apply_helper(&args), 0);
+        assert!(dir.join("healthy").exists());
+        assert!(!dir.join("pending").exists() && !dir.join("asset.bin").exists());
+        assert!(std::fs::read_to_string(&target).unwrap().contains("version="));
+        assert!(base.join("tinydroid.previous").exists());
+        // a new program that exits at once is rolled back
+        let base2 = std::env::temp_dir().join(format!("tinydroid-update-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base2);
+        let data2 = base2.join("data");
+        let dir2 = data2.join("update");
+        std::fs::create_dir_all(&dir2).unwrap();
+        let target2 = base2.join("tinydroid");
+        let old = "#!/bin/sh\necho old-restarted >> \"$1\"\n";
+        std::fs::write(&target2, old).unwrap();
+        std::fs::set_permissions(&target2, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let launch2 = base2.join("launch.log");
+        let bad = "#!/bin/sh\nexit 1\n";
+        std::fs::write(dir2.join("asset.bin"), bad).unwrap();
+        let sha2 = sha256_hex(bad.as_bytes());
+        std::fs::write(dir2.join("pending"), format!("version=0.12.0\nsha256={sha2}\n")).unwrap();
+        let args2 = vec!["--apply-helper".into(), "0".into(), data2.to_string_lossy().into_owned(), target2.to_string_lossy().into_owned(), sha2, "--".into(), launch2.to_string_lossy().into_owned()];
+        assert_eq!(apply_helper(&args2), 1);
+        assert_eq!(std::fs::read_to_string(&target2).unwrap(), old);
+        assert!(dir2.join("error.txt").exists());
+        assert!(!dir2.join("boot").exists() && !dir2.join("healthy").exists());
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&base2);
     }
 }

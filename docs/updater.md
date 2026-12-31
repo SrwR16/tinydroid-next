@@ -2,7 +2,7 @@
 
 TinyDroid-Next is a fork of [Tinydroid](https://github.com/zhinea/tinydroid). This document designs the updater before any code can replace a running program. The goal is simple: a failed check, download, replacement or first start must leave the device usable and must never touch apps, accounts, settings or the shared storage.
 
-The check and download slice is implemented and documented below. Applying a downloaded program, rollback and manifest signing are still open; until they exist, the updater never replaces a running program.
+The Linux check, verified download and apply-helper slice is implemented and documented below. Manifest signing, manual rollback and Windows apply are still open.
 
 ## What exists now
 
@@ -71,7 +71,10 @@ The signing key stays in a GitHub Actions secret. The public key is compiled int
 - Manifest fields `version`, `tag`, `notes_url`, `min_version`, `image_version` and per-platform `assets` are parsed strictly. Asset names with paths, unknown platforms, wrong tag/version pairs, non-GitHub URLs and redirects away from GitHub are rejected. `min_version` stops an in-place update and points to the full package instead.
 - `tools/mkupdate.py` builds `update.json` from the program-only release assets. `tools/release.sh` now creates the Linux program-only asset, the Windows program-only asset, `update.json` and `SHA256SUMS`.
 - `TINYDROID_UPDATE_TEST` and `TINYDROID_UPDATE_URL` exist only for local fixture tests of the HTTP and download path. With the test flag, only loopback HTTP URLs are additionally allowed.
-- Manifest signatures, the apply helper, Windows networking, the health marker and `--rollback` are not implemented yet.
+- `--apply-update` on Linux copies the current program to `storage/update/helper`, starts it with the parent process id, and exits. The helper waits for the old process to end, verifies the asset SHA256 again, writes `<program>.next`, flushes it, moves the old program to `<program>.previous`, moves the new program into place and starts it with the same user arguments.
+- Before starting the new program the helper writes `storage/update/boot`. The new program writes `storage/update/healthy` through `update::booted` only after it has repaired the image through `own::mend`, created the machine and opened the app or home screen. If the new program exits or does not become healthy within 20 seconds, the helper restores `<program>.previous`, starts the old program again and writes `storage/update/error.txt`. On success it clears `boot`, `pending` and `asset.bin` and keeps `<program>.previous`.
+- The helper never runs `own::mend` itself and never touches `storage/data`, apps, accounts or the image. Unit tests cover a successful swap and a failing new program that is rolled back.
+- Manifest signatures, manual `--rollback`, Windows networking and the Windows helper are not implemented yet.
 
 ## Two implementations of the network boundary
 
@@ -171,10 +174,9 @@ Each unit is verifiable before the next one is built.
 5. **Windows helper.** Run the same cases under Wine and on a real Windows machine. Confirm antivirus-style file locks produce an error, not a lost program.
 6. **Rollback.** Force the new program to fail before `healthy`, check that the old program returns and that a second update attempt converges to the same state.
 
-## Decisions needed before implementation
+## Open decisions
 
-- The release asset prefix. The fork is called TinyDroid-Next, while the current binary and package scripts still use `tinydroid`. Pick one prefix before the first updater release and keep it in `update.json`; changing it later needs a compatibility entry.
 - The signing key owner and rotation process. A rotated key needs an overlap release that trusts both keys.
-- The Linux HTTPS path: `libcurl` through `dlopen` with a manual fallback, or a small TLS crate.
 - Whether a periodic check is opt-in only, and where its setting lives.
 - Whether full-image updates are ever supported in place, or whether `image_version` always requires a full package migration.
+- The Windows helper and Windows HTTPS path (`WinHTTP` was chosen in the design).

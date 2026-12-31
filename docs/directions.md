@@ -31,7 +31,7 @@ The fork keeps the one-process design, the host boundary and the upstream limits
 
 ## Recommended order
 
-1. **Safe updater and release manifest.** Design is in [updater.md](updater.md). Build the manifest and check-only command first, then download verification, then the apply helper with rollback. This protects every later feature release.
+1. **Safe updater and release manifest.** Design is in [updater.md](updater.md). Linux check, verified download, apply helper and automatic rollback now work. Next are signed manifests, manual `--rollback`, Windows networking and the Windows helper.
 2. **Hardware verification harness.** Add suite tests that skip cleanly on a computer without hardware, plus deterministic fake backends for CI. A fake ALSA capture, a V4L2 loopback or file-backed camera, and a fixed location let tests exercise permission, format and callback behavior without a physical device.
 3. **Camera2 and recording.** CameraX and many current camera apps expect Camera2. A Camera2 service that reuses the Camera1 frame source is the next compatibility layer. After that, MediaRecorder audio and video can reuse the existing media muxer and codecs; video encoders are still missing.
 4. **Windows and browser capture.** Add WaveIn or WASAPI capture and Media Foundation or DirectShow camera capture on Windows. Add `getUserMedia` and `navigator.geolocation` bridges to the browser host. The core already asks the host for capture and location.
