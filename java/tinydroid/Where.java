@@ -85,12 +85,13 @@ public abstract class Where extends ILocationManager.Stub {
         return enabled() ? fix(p, packageName) : null;
     }
 
-    @Override public ICancellationSignal getCurrentLocation(LocationRequest request, ILocationListener listener, String packageName, String featureId, String listenerId) {
+    @Override public boolean getCurrentLocation(LocationRequest request, ICancellationSignal cancellationSignal, ILocationListener listener, String packageName, String featureId, String listenerId) {
         need(packageName);
+        if (listener == null) return false;
         final String p = pick(request, packageName);
         final Location loc = enabled() ? fix(p, packageName) : null;
-        if (listener != null) h.post(() -> { try { listener.onLocationChanged(loc); } catch (RemoteException e) { } });
-        return Sys.implement(ICancellationSignal.class);
+        h.post(() -> { try { listener.onLocationChanged(loc); } catch (RemoteException e) { } });
+        return true;
     }
 
     private final class Req implements Runnable {
