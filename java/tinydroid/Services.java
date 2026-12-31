@@ -21,7 +21,7 @@ public final class Services {
         "connectivity", "android.net.IConnectivityManager", "content", "android.content.IContentService", "content_capture", "", "country_detector", "android.location.ICountryDetector",
         "device_policy", "android.app.admin.IDevicePolicyManager", "deviceidle", "android.os.IDeviceIdleController", "dropbox", "com.android.internal.os.IDropBoxManagerService", "graphicsstats", "",
         "input_method", "com.android.internal.view.IInputMethodManager", "iphonesubinfo", "com.android.internal.telephony.IPhoneSubInfo",
-        "jobscheduler", "android.app.job.IJobScheduler", "location", "android.location.ILocationManager",
+        "jobscheduler", "android.app.job.IJobScheduler",
         "media.camera", "", "media.audio_policy", "",
         "mount", "android.os.storage.IStorageManager",
         "nfc", "", "permissionmgr", "android.permission.IPermissionManager", "phone", "com.android.internal.telephony.ITelephony",
@@ -62,6 +62,7 @@ public final class Services {
             case "network_management": return Sys.implement(Misc.Wires.class);
             case "clipboard": return Sys.implement(Misc.Clip.class);
             case "audio": return Sys.implement(Loud.class);
+            case "location": return Sys.implement(Where.class);
             case "role": return Sys.implement(Roles.class);
             case "telecom": return Sys.implement(Roles.Telecom.class);
             case "isms": return Sys.implement(Roles.Sms.class);

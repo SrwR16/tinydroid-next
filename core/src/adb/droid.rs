@@ -165,6 +165,34 @@ pub async fn run(sh: &mut Sh, a: &[String], name: &str, fd: &Fds) -> Option<i32>
             say(format!("Processor cores for apps: {}\n{so}{}", if one { "one" } else { "automatic, up to four while there is much to compute" }, if v.is_empty() { "" } else { "The new choice is for the next app that opens\n" })).await
         }
         "rotate" => { let v = arg(1); if !matches!(v, "" | "0" | "1" | "2" | "3") { return Some(err(format!("usage: {name} [0|1|2|3]\n")).await); } cx.m().turn(v); 0 }
+        "location" => {
+            let path = "/data/system/location";
+            match arg(1) {
+                "" | "get" => match cx.vm().ext.files.slurp(path) {
+                    Some(b) => say(String::from_utf8_lossy(&b).trim().to_string() + "\n").await,
+                    None => say("no location set\n".into()).await,
+                },
+                "set" => {
+                    let (lat, lon) = (arg(2).parse::<f64>(), arg(3).parse::<f64>());
+                    let acc = if arg(4).is_empty() { 25. } else { arg(4).parse::<f64>().unwrap_or(-1.) };
+                    match (lat, lon) {
+                        (Ok(lat), Ok(lon)) if lat.is_finite() && lon.is_finite() && (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) && acc.is_finite() && acc > 0. => {
+                            let s = format!("{lat} {lon} {acc}\n");
+                            match cx.system(|_| File::open(&cx, path, 0o1101, 0o600)) {
+                                Ok(f) => match f.write(0, s.as_bytes()) {
+                                    Ok(_) => { f.close(); say(format!("Location set to {lat}, {lon} (+/-{acc} m)\n")).await }
+                                    Err(e) => err(format!("location: {}\n", strerror(e))).await,
+                                },
+                                Err(e) => err(format!("location: {}\n", strerror(e))).await,
+                            }
+                        }
+                        _ => err("usage: location set LAT LON [ACCURACY_METRES]\n".into()).await,
+                    }
+                }
+                "clear" => { cx.system(|vm| { let _ = vm.ext.files.fs.remove(path, Some(false)); }); say("Location cleared\n".into()).await }
+                _ => err("usage: location [get | set LAT LON [ACCURACY_METRES] | clear]\n".into()).await,
+            }
+        }
         "rate" => {
             // how even: the times between pictures
             let s = arg(1).parse::<f64>().unwrap_or(5.).clamp(0.5, 600.);
@@ -179,7 +207,7 @@ pub async fn run(sh: &mut Sh, a: &[String], name: &str, fd: &Fds) -> Option<i32>
         HELP => {
             let l = [("fps", "[30|60|90|120|dynamic]", "frames per second; without a number: what is chosen now"), ("rate", "[SECONDS]", "count the frames that are shown, and how even the time between them is"), ("game", "[on|off|auto]", "game mode: smooth, and RAM has no limit"),
                 ("gl", "[auto|gpu|cpu]", "what draws OpenGL: the graphics card or the processor"), ("cores", "[auto|1]", "how many processor cores apps may use"), ("web", "[auto|always|off]", "when web pages may start the browser of this computer"),
-                ("rotate", "[0|1|2|3]", "turn the screen, if the app wants that"), ("dumpsys", "meminfo", "what RAM is used for"), ("dumpsys", "diskstats", "how much was written to the disk since Tinydroid was opened"), ("top", "-n 1", "the threads that work most")];
+                ("rotate", "[0|1|2|3]", "turn the screen, if the app wants that"), ("location", "[get|set LAT LON [ACC]|clear]", "where the device is, for apps that ask"), ("dumpsys", "meminfo", "what RAM is used for"), ("dumpsys", "diskstats", "how much was written to the disk since Tinydroid was opened"), ("top", "-n 1", "the threads that work most")];
             let l: String = l.iter().map(|(c, a, t)| format!("  {:<28} {t}\n", format!("{c} {a}"))).collect();
             say(format!("This is Android's shell, the same as adb shell. What Tinydroid adds:\n{l}Others: pm list packages, am start -n PACKAGE/.ACTIVITY, input tap X Y, screencap -p /sdcard/a.png, logcat -d, ls /sdcard\n")).await
         }

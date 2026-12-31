@@ -84,6 +84,15 @@ impl Host for H {
     fn microphone_read(&mut self, out: &mut [i16]) -> usize { self.mic.read(out) }
     fn microphone_ready(&self) -> bool { self.mic.ready() }
     fn microphone_close(&mut self) { self.mic.close() }
+    fn location(&self) -> Option<(f64, f64, f64)> {
+        let s = std::env::var("TINYDROID_LOCATION").ok()?;
+        let mut w = s.split(',').map(|x| x.trim().parse::<f64>().ok());
+        let lat = w.next()??;
+        let lon = w.next()??;
+        let acc = w.next().and_then(|x| x).filter(|v| v.is_finite() && *v > 0.).unwrap_or(25.);
+        if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) { return None; }
+        Some((lat, lon, acc))
+    }
     /// While a computer sleeps, the clock of Windows goes on and that of Linux stands still. Apps know the latter:
     /// hours that nobody saw pass do not count, or everything that was to happen in them would happen at once.
     fn now(&self) -> u64 {

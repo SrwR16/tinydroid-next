@@ -598,6 +598,12 @@ Microphone
 Allow {0} to record audio?
 要允许“{0}”录音吗？
 
+Location
+位置
+
+Allow {0} to access this device's location?
+要允许“{0}”访问此设备的位置吗？
+
 Allow {0} to access your contacts?
 要允许“{0}”访问你的通讯录吗？
 

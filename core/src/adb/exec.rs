@@ -35,13 +35,13 @@ const INT: i32 = 2;
 const TERM: i32 = 15;
 
 /// Programs that a phone does not have, or that are not for apps
-pub fn hidden(n: &str) -> bool { matches!(n, "fps" | "game" | "gl" | "cores" | "web" | "rotate" | "rate" | "help" | "start" | "stop") }
+pub fn hidden(n: &str) -> bool { matches!(n, "fps" | "game" | "gl" | "cores" | "web" | "rotate" | "location" | "rate" | "help" | "start" | "stop") }
 /// May a program of an app do this? The answer of a phone if not: exit code and complaint.
 pub fn refused(name: &str, a: &[String]) -> Option<(i32, String)> {
     let w = |i: usize| a.get(i).map_or("", |x| x.as_str());
     let deny = |s: String| Some((255, s));
     match name {
-        "fps" | "game" | "gl" | "cores" | "web" | "rotate" | "rate" | "help" => Some((127, format!("/system/bin/sh: {}: inaccessible or not found\n", a[0]))),
+        "fps" | "game" | "gl" | "cores" | "web" | "rotate" | "location" | "rate" | "help" => Some((127, format!("/system/bin/sh: {}: inaccessible or not found\n", a[0]))),
         "input" | "monkey" | "uiautomator" | "svc" | "content" | "appops" | "ime" | "run-as" | "start" | "stop" => deny(format!("{name}: Permission denied\n")),
         "reboot" => Some((1, "reboot: Operation not permitted\n".into())),
         "screencap" => Some((1, "Capturing failed.\n".into())),

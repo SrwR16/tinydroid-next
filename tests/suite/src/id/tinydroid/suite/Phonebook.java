@@ -120,6 +120,8 @@ class Phonebook {
             eq(ask(s, want(s, permission.CAMERA)), "7[-1]");
             eq(ask(s, want(s, permission.RECORD_AUDIO), "Allow"), "7[0]");
             eq(s.checkSelfPermission(permission.RECORD_AUDIO), PackageManager.PERMISSION_GRANTED);
+            eq(ask(s, want(s, permission.ACCESS_FINE_LOCATION, permission.ACCESS_COARSE_LOCATION), "Allow"), "7[0, 0]");
+            eq(s.checkSelfPermission(permission.ACCESS_FINE_LOCATION), PackageManager.PERMISSION_GRANTED);
             eq(s.shouldShowRequestPermissionRationale(permission.READ_CONTACTS), false);
             eq(ask(s, want(s, permission.READ_CONTACTS), "Don't allow"), "7[-1]"); eq(s.shouldShowRequestPermissionRationale(permission.READ_CONTACTS), true);
             eq(ask(s, want(s, permission.READ_CONTACTS, permission.READ_CALENDAR), "Allow", "Allow"), "7[0, 0]");
@@ -128,6 +130,25 @@ class Phonebook {
             eq(ask(s, want(s, permission.WRITE_CONTACTS, permission.WRITE_CALENDAR)), "7[0, 0]");
             // after the second time nobody asks any more
             eq(ask(s, want(s, permission.READ_CALL_LOG), "Don't allow"), "7[-1]"); eq(ask(s, want(s, permission.READ_CALL_LOG), "Don't allow"), "7[-1]"); eq(ask(s, want(s, permission.READ_CALL_LOG)), "7[-1]"); eq(s.shouldShowRequestPermissionRationale(permission.READ_CALL_LOG), false);
+        });
+        s.test("location", () -> {
+            if (s.checkSelfPermission(permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                eq(ask(s, want(s, permission.ACCESS_FINE_LOCATION, permission.ACCESS_COARSE_LOCATION), "Allow"), "7[0, 0]");
+            }
+            android.location.LocationManager m = s.getSystemService(android.location.LocationManager.class);
+            eq(m.getAllProviders().contains(android.location.LocationManager.GPS_PROVIDER), true);
+            eq(m.isLocationEnabled(), true);
+            eq(m.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER), true);
+            android.location.Criteria criteria = new android.location.Criteria();
+            criteria.setAccuracy(android.location.Criteria.ACCURACY_FINE);
+            eq(m.getBestProvider(criteria, true), android.location.LocationManager.GPS_PROVIDER);
+            eq(m.getProvider(android.location.LocationManager.GPS_PROVIDER).getName(), android.location.LocationManager.GPS_PROVIDER);
+            android.location.Location l = m.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
+            if (l != null) {
+                eq(l.getProvider(), android.location.LocationManager.GPS_PROVIDER);
+                eq(Math.abs(l.getLatitude()) <= 90 && Math.abs(l.getLongitude()) <= 180 && l.getAccuracy() > 0, true);
+                eq(l.getTime() > 0 && l.getElapsedRealtimeNanos() > 0, true);
+            }
         });
         s.test("contacts", () -> {
             eq(all(s, Contacts.CONTENT_URI, "_id", null, null), "");

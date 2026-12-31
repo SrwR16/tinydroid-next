@@ -356,6 +356,8 @@ pub trait Host {
     fn microphone_ready(&self) -> bool { false }
     /// Let the microphone go.
     fn microphone_close(&mut self) {}
+    /// Where this computer is, if it knows: latitude, longitude, accuracy in metres.
+    fn location(&self) -> Option<(f64, f64, f64)> { None }
     /// The browser of this computer shows web pages (fw/web.rs, tinydroid.WebEngine): a line that says what is wanted. False: there is none.
     fn web(&mut self, _cmd: &str) -> bool { false }
     /// The next thing it has said: the number of a page, and a message of the DevTools protocol.
@@ -767,6 +769,11 @@ impl Vm {
     pub fn arr_longs(&mut self, b: &[i64]) -> Ref {
         let r = self.heap.new_arr(self.k.j_arr, b.len() as u32);
         for (i, v) in b.iter().enumerate() { self.heap.w64(r, 8 + i as u32 * 8, *v as u64); }
+        r
+    }
+    pub fn arr_doubles(&mut self, b: &[f64]) -> Ref {
+        let r = self.heap.new_arr(self.k.d_arr, b.len() as u32);
+        for (i, v) in b.iter().enumerate() { self.heap.w64(r, 8 + i as u32 * 8, v.to_bits()); }
         r
     }
     pub fn arr_refs(&mut self, c: ClassId, b: &[Ref]) -> Ref {

@@ -34,6 +34,8 @@ public final class Sys {
     static native long[] traffic();
     /** Does another thread of the app have something to do right now? */
     static native boolean busy();
+    /** Where this computer is, if it knows: latitude, longitude and accuracy in metres; null if not. */
+    static native double[] location();
     /** May the app in front record from the microphone? The permission and its AppOps switch both have to say yes. */
     static boolean mayRecord() {
         Pm m = Pm.get();

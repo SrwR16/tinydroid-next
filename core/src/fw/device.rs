@@ -4,6 +4,11 @@ use crate::natives::lang::err;
 use crate::vm::*;
 
 pub fn register(n: &mut Nats) {
+    n.class("Ltinydroid/Sys;");
+    n.n("location", |vm, _| match vm.host.location() {
+        Some((lat, lon, acc)) => Ok(vm.arr_doubles(&[lat, lon, acc]) as u64),
+        None => Ok(0),
+    });
     n.class("Landroid/hardware/SystemSensorManager;");
     for s in ["nativeCreateDirectChannel", "nativeConfigDirectChannel"] { n.n(s, |_, _| Ok(0)); }
     n.n("nativeSetOperationParameter", |_, _| Ok(-1i32 as u32 as u64));

@@ -42,7 +42,7 @@ You need x86-64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36), on
 
 Versions after 0.11.5 have a window: run `./tinydroid`, and it opens with the home screen. Drop an APK on it to install and open it. The buttons below the picture are Back, Home, Open a file, Rotate and Full screen. Apps may use the network, unless you say `--offline`.
 
-The window speaks X11 by itself and needs no toolkit. On a desktop with Wayland it runs through Xwayland, which nearly all of them have. Sound goes through ALSA, which PipeWire and PulseAudio answer as well. On Linux, apps can also record from the default ALSA capture device through `AudioRecord`; the first request shows the microphone permission question. The button for files and the question before an app opens your browser need `zenity` or `kdialog`. Input methods for Chinese, Japanese and Korean do not work in it yet; they do in the page.
+The window speaks X11 by itself and needs no toolkit. On a desktop with Wayland it runs through Xwayland, which nearly all of them have. Sound goes through ALSA, which PipeWire and PulseAudio answer as well. On Linux, apps can also record from the default ALSA capture device through `AudioRecord`; the first request shows the microphone permission question. Apps can read a location through `LocationManager`: set `TINYDROID_LOCATION=lat,lon[,accuracy]` when starting Tinydroid, or run `adb shell location set LAT LON [ACCURACY]` (and `location clear`) while it runs. The first location request shows the location permission question. The button for files and the question before an app opens your browser need `zenity` or `kdialog`. Input methods for Chinese, Japanese and Korean do not work in it yet; they do in the page.
 
 On a computer without a display, with 0.11.5 and older versions, or if you prefer it, the screen is a page that only this computer can open:
 
@@ -258,7 +258,8 @@ To measure yourself, build Tinydroid and run `python3 tests/perf/memory.py`, or 
 - Keyboards and wallpapers that apps bring along are not used.
 - Programs in a terminal app: Ctrl-Z does nothing, and what is left running in the background ends with the app.
 - Native code only for arm64-v8a.
-- No camera, location, sensors, Bluetooth, NFC, USB or telephone, and no app can record the screen. Microphone capture through `AudioRecord` works on Linux hosts with a readable ALSA capture device; Windows and the browser have no microphone yet, and `MediaRecorder` audio recording is not implemented.
+- No camera, sensors, Bluetooth, NFC, USB or telephone, and no app can record the screen. Microphone capture through `AudioRecord` works on Linux hosts with a readable ALSA capture device; Windows and the browser have no microphone yet, and `MediaRecorder` audio recording is not implemented.
+- Location comes from a configured fix (`TINYDROID_LOCATION` or `adb shell location set`), not from GPS or network geolocation. Without one, location requests return no fix. The browser version has no location service yet.
 - Video: H.264 and H.265 with 8 bits. VP9, AV1 and others only if the app brings a decoder. The built-in player does not open MKV and WebM.
 - Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies.
 - Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games. ASTC textures need a card.

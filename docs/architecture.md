@@ -323,7 +323,8 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 
 - `Jobs.java` runs jobs of `JobScheduler` while their app is open. Unfinished ones are written down and go on when it is opened again. Nothing runs in the background. The same holds for alarms and for `Sync.java`, which wakes the `SyncAdapter` of an app.
 - `Accounts.java` is the account manager. It has the accounts that apps make themselves, in `data/system/app-accounts`. That file is sealed on Windows and hidden from apps (`host/src/vault.rs`).
-- Permissions are asked for once for each group (`Ask.java`), including the microphone; after two refusals nobody asks again, and the page of the app in the settings changes them. What is granted is in `data/system/grants`. The camera and the telephone do not exist, so these are refused without a question.
+- Permissions are asked for once for each group (`Ask.java`), including the microphone and location; after two refusals nobody asks again, and the page of the app in the settings changes them. What is granted is in `data/system/grants`. The camera and the telephone do not exist, so these are refused without a question.
+- Location is `Where.java`, the `ILocationManager` service. It offers `gps`, `network`, `passive` and `fused`, checks the location permission and `location_mode`, delivers last/current/periodic fixes on the main looper, and reads the configured fix from `/data/system/location` (written by `adb shell location set`) or from the host (`TINYDROID_LOCATION`). There is no real GPS or network geolocation behind it.
 - The app runs in the same process as the services. Permissions are checked by the providers (`Table.need`); they do not protect files against an app that opens their path itself. Tinydroid is not a sandbox for malware. See "What an app can reach".
 
 ### Notifications, printing, the start of an app

@@ -598,6 +598,12 @@ Mikrofon
 Allow {0} to record audio?
 Izinkan {0} merekam audio?
 
+Location
+Lokasi
+
+Allow {0} to access this device's location?
+Izinkan {0} mengakses lokasi perangkat ini?
+
 Allow {0} to access your contacts?
 Izinkan {0} mengakses kontak?
 
