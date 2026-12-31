@@ -30,6 +30,10 @@ extern "C" {
     fn js_keep(p: *const u32, n: usize);
     /// Write latitude, longitude and accuracy to out. 0 if there is no fix yet.
     fn js_location(out: *mut f64) -> i32;
+    fn js_mic_open(rate: u32, channels: u32) -> i32;
+    fn js_mic_read(out: *mut i16, samples: usize) -> i32;
+    fn js_mic_ready() -> i32;
+    fn js_mic_close();
 }
 fn log(p: i32, s: &str) { unsafe { js_log(p, s.as_ptr(), s.len()) } }
 
@@ -56,6 +60,13 @@ impl Host for H {
         if !lat.is_finite() || !lon.is_finite() || !acc.is_finite() || !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) || acc <= 0. { return None; }
         Some((lat, lon, acc))
     }
+    fn microphone(&mut self, rate: u32, channels: u32) -> bool { unsafe { js_mic_open(rate, channels) != 0 } }
+    fn microphone_read(&mut self, out: &mut [i16]) -> usize {
+        let n = unsafe { js_mic_read(out.as_mut_ptr(), out.len()) };
+        if n <= 0 { 0 } else { (n as usize).min(out.len()) }
+    }
+    fn microphone_ready(&self) -> bool { unsafe { js_mic_ready() != 0 } }
+    fn microphone_close(&mut self) { unsafe { js_mic_close() } }
 }
 static mut LEVEL: i32 = 4;
 static mut SOUND: bool = false;

@@ -73,7 +73,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <h2>What does not work here</h2>
     <ul>
       <li>Apps have no network. A web page cannot give them one.</li>
-      <li>There are no web pages inside of apps and no camera or microphone. Apps can use location after the browser's permission prompt.</li>
+      <li>There are no web pages inside of apps and no camera. Microphone and location need the browser's permission prompt.</li>
       <li>Native code of apps (ARM64) and Java code are interpreted, so large apps and games are much slower than in the program for Windows and Linux.</li>
       <li>Only single .apk files can be opened, not .xapk, .apks or .apkm.</li>
       <li>A browser gives memory back only when an app is closed, so the number above is higher than that of the program.</li>
@@ -132,6 +132,39 @@ const event = (e, m) => {
   else if (k === 'full') tell('The storage of the browser is full. The latest data was not saved.');
   else if (k === 'dead') { say('The device has stopped', v.slice(0, 200)); setTimeout(() => ready && send({ t: 'open', what: '' }), 3500); }
 };
+let micWanted = false, micStream = null, micNode = null, micCtx = null, micStarting = false;
+const micStart = async () => {
+  if (micStream || micStarting || !navigator.mediaDevices?.getUserMedia) return;
+  micStarting = true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    micStream = stream;
+    micCtx = new AudioContext({ sampleRate: 48000 });
+    if (micCtx.state === 'suspended') await micCtx.resume();
+    const source = micCtx.createMediaStreamSource(stream);
+    const node = micCtx.createScriptProcessor(1024, 1, 1);
+    const rate = micCtx.sampleRate || 48000;
+    node.onaudioprocess = ev => {
+      const f = ev.inputBuffer.getChannelData(0), pcm = new Int16Array(f.length);
+      for (let i = 0; i < f.length; i++) { const v = Math.max(-1, Math.min(1, f[i])); pcm[i] = v < 0 ? v * 32768 : v * 32767; }
+      send({ t: 'mic', pcm, rate }, [pcm.buffer]);
+    };
+    source.connect(node); node.connect(micCtx.destination);
+    micNode = node; micWanted = false;
+    send({ t: 'micReady', rate });
+  } catch (e) {
+    micWanted = false;
+    micStream?.getTracks().forEach(t => t.stop()); micStream = null;
+    send({ t: 'micError', msg: String(e && e.message || e) });
+    tell('The microphone is not available: ' + esc(String(e && e.message || e).slice(0, 120)));
+  } finally { micStarting = false; }
+};
+const micStop = () => {
+  micWanted = false; micStarting = false;
+  if (micNode) { micNode.disconnect(); micNode.onaudioprocess = null; micNode = null; }
+  if (micCtx) { micCtx.close().catch(() => { }); micCtx = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+};
 let geoWatch = null;
 const geo = () => {
   if (geoWatch || !navigator.geolocation) return;
@@ -167,7 +200,9 @@ w.onmessage = ({ data: d }) => {
   else if (d.turned) { [SW, SH] = d.turned; $('phone').classList.toggle('lie', SW > SH); }
   else if (d.added) logline('installing ' + d.added);
   else if (d.needGeo) geo();
-  else if (d.wiped) location.reload();
+  else if (d.needMic) { micWanted = true; micStart(); }
+  else if (d.micClose) micStop();
+  else if (d.wiped) { micStop(); location.reload(); }
   else if (d.event) event(d.event, d);
 };
 w.onerror = e => say('This browser cannot run it', e.message || '');
@@ -183,7 +218,7 @@ let tapped = { x: 0, y: 0 };   // where one writes in a view that is not a field
 const place = ([l, t, r, b]) => { if (b - t > SH / 7) [l, t, b] = [tapped.x, tapped.y - 20, tapped.y + 20]; const q = screen_.getBoundingClientRect(), s = $('type').style; s.left = q.left + l / SW * q.width + 'px'; s.top = q.top + t / SH * q.height + 'px'; s.bottom = 'auto'; s.height = Math.max(8, (b - t) / SH * q.height) + 'px'; };
 let down = false;
 screen_.onmousedown = e => { if (typing) e.preventDefault(); };
-screen_.onpointerdown = e => { if (!e.isPrimary || e.button) return; if (half) { $('type').blur(); $('type').focus({ preventScroll: true }); } listen(); geo(); down = true; tapped = pos(e); screen_.setPointerCapture(e.pointerId); send({ t: 'touch', a: 0, ...pos(e) }); };
+screen_.onpointerdown = e => { if (!e.isPrimary || e.button) return; if (half) { $('type').blur(); $('type').focus({ preventScroll: true }); } listen(); geo(); if (micWanted) micStart(); down = true; tapped = pos(e); screen_.setPointerCapture(e.pointerId); send({ t: 'touch', a: 0, ...pos(e) }); };
 screen_.onpointermove = e => { if (down && e.isPrimary) send({ t: 'touch', a: 2, ...pos(e) }); };
 screen_.onpointerup = e => { if (down && e.isPrimary) { down = false; send({ t: 'touch', a: 1, ...pos(e) }); } };
 screen_.onpointercancel = e => { if (down) { down = false; send({ t: 'touch', a: 3, ...pos(e) }); } };

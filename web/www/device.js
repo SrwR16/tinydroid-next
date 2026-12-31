@@ -5,6 +5,7 @@
 const APK = 100, STORE = 1000;   // sources below 100 are packs, then the user's APKs, then the store
 const src = {}, sync = new FileReaderSync(), dec = new TextDecoder(), enc = new TextEncoder();
 let heard = false, cfg, module, ex = null, mem, ctx, W, H, timer = 0, running = false, next = null, frames = 0, busy = 0, saved = 0, now_ = '', geoFix = null, geoAsked = 0;
+let micBuf = new Int16Array(96000), micHead = 0, micLen = 0, micPhase = 0, micRate = 48000, micCh = 1, micInRate = 48000, micState = 0;
 const chan = new MessageChannel();
 chan.port1.onmessage = () => loop();
 const post = (m, t) => postMessage(m, t || []);
@@ -129,6 +130,41 @@ const env = {
     d.setFloat64(p, geoFix.lat, true); d.setFloat64(p + 8, geoFix.lon, true); d.setFloat64(p + 16, geoFix.acc, true);
     return 1;
   },
+  js_mic_open: (rate, channels) => {
+    micRate = rate; micCh = Math.max(1, channels | 0);
+    if (micState === 0 || micState === 3) { micState = 1; micHead = 0; micLen = 0; micPhase = 0; post({ needMic: 1 }); }
+    return 1;
+  },
+  js_mic_ready: () => micState === 1 || micState === 2 ? 1 : 0,
+  js_mic_close: () => { if (micState !== 0) { micState = 0; micHead = 0; micLen = 0; micPhase = 0; post({ micClose: 1 }); } },
+  js_mic_read: (p, n) => {
+    if (micState !== 2 || micLen === 0 || micCh < 1 || micRate < 1) return 0;
+    const out = new Int16Array(mem.buffer, p, n);
+    const want = Math.floor(n / micCh);
+    if (want <= 0) return 0;
+    if (micInRate === micRate) {
+      const take = Math.min(want, micLen);
+      for (let i = 0; i < take; i++) {
+        const v = micBuf[(micHead + i) % micBuf.length];
+        for (let c = 0; c < micCh; c++) out[i * micCh + c] = v;
+      }
+      micHead = (micHead + take) % micBuf.length; micLen -= take;
+      return take * micCh;
+    }
+    let got = 0;
+    while (got < want) {
+      const i = Math.floor(micPhase);
+      if (i + 1 >= micLen) break;
+      const s0 = micBuf[(micHead + i) % micBuf.length], s1 = micBuf[(micHead + i + 1) % micBuf.length];
+      const v = Math.round(s0 + (s1 - s0) * (micPhase - i));
+      for (let c = 0; c < micCh; c++) out[got * micCh + c] = v;
+      got++;
+      micPhase += micInRate / micRate;
+      const drop = Math.floor(micPhase);
+      if (drop > 0) { const k = Math.min(drop, micLen); micHead = (micHead + k) % micBuf.length; micLen -= k; micPhase -= drop; }
+    }
+    return got * micCh;
+  },
 };
 
 // ---- running ----
@@ -145,7 +181,10 @@ function loop() {
   if (d > 400 && t - saved > 6000) save();
   if (d < 1) chan.port2.postMessage(0); else timer = setTimeout(loop, Math.min(d, 1000));
 }
-function stop() { running = false; clearTimeout(timer); ex = null; mem = null; next = null; }
+function stop() {
+  running = false; clearTimeout(timer); ex = null; mem = null; next = null;
+  if (micState !== 0) { micState = 0; micHead = 0; micLen = 0; micPhase = 0; post({ micClose: 1 }); }
+}
 setInterval(() => {
   if (!running) return;
   const s = new Float64Array(mem.buffer, ex.stats(), 8);
@@ -220,5 +259,16 @@ const on = {
     const lat = +m.lat, lon = +m.lon, acc = +m.acc;
     if (Number.isFinite(lat) && Number.isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) geoFix = { lat, lon, acc: Number.isFinite(acc) && acc > 0 ? acc : 25 };
   },
+  mic(m) {
+    if (micState !== 2) return;
+    if (Number.isFinite(m.rate) && m.rate > 0) micInRate = m.rate;
+    const pcm = m.pcm;
+    for (let i = 0; i < pcm.length; i++) {
+      if (micLen < micBuf.length) { micBuf[(micHead + micLen) % micBuf.length] = pcm[i]; micLen++; }
+      else { micBuf[micHead] = pcm[i]; micHead = (micHead + 1) % micBuf.length; }
+    }
+  },
+  micReady(m) { micState = 2; micInRate = Number.isFinite(m.rate) && m.rate > 0 ? m.rate : 48000; micHead = 0; micLen = 0; micPhase = 0; },
+  micError() { micState = 3; micHead = 0; micLen = 0; micPhase = 0; },
 };
 onmessage = e => Promise.resolve(on[e.data.t](e.data)).catch(x => post({ event: 'dead ' + (x.stack || x) }));

@@ -41,7 +41,7 @@ TinyDroid-Next is experimental. Most open-source apps work, some do not. The har
 
 | Addition | Platform | What works now | Still open |
 |---|---|---|---|
-| **Microphone** | Linux, Windows | `AudioRecord` through ALSA on Linux and winmm `waveIn` on Windows, PCM 8/16/float, blocking and non-blocking reads, markers, timestamps, `RECORD_AUDIO` prompt and AppOps | Browser, OpenSL ES capture, MediaRecorder audio, multiple capture streams; the Windows path is type-checked but not yet run on a real Windows computer |
+| **Microphone** | Linux, Windows, Browser | `AudioRecord` through ALSA on Linux, winmm `waveIn` on Windows and `getUserMedia` in the browser, PCM 8/16/float, blocking and non-blocking reads, markers, timestamps, `RECORD_AUDIO` prompt and AppOps | OpenSL ES capture, MediaRecorder audio, multiple capture streams; the Windows and browser paths are compiled but not yet run on those targets |
 | **Location** | Linux, Windows, Browser | `LocationManager` with `gps`, `network`, `passive` and `fused`, permission prompt, last/current/periodic updates, `TINYDROID_LOCATION` and `adb shell location set`; browser geolocation in the page | Real GPS or network geolocation, Geocoder; browser permission and user-gesture timing |
 | **Camera** | Linux | Camera1 preview into a `Surface` or `SurfaceTexture`, `takePicture` JPEG and shutter callbacks through V4L2, `CAMERA` prompt and AppOps | Camera2, CameraX, preview callbacks, video recording, Windows and browser cameras |
 
@@ -55,7 +55,7 @@ The fork keeps the upstream core intact. The new APIs live at the host boundary 
 | Android apps, ARM64 translation | Yes | Yes | Yes, interpreter only |
 | `adb`, shell, `am instrument` | Yes | Yes | No |
 | Sound playback | ALSA | winmm | Web Audio |
-| Microphone capture | ALSA, `AudioRecord` | winmm `waveIn` (type-checked, not yet run on Windows) | Not yet |
+| Microphone capture | ALSA, `AudioRecord` | winmm `waveIn` (type-checked, not yet run on Windows) | `getUserMedia` (compiled, not yet run interactively) |
 | Location | Configurable fix | Configurable fix | Browser geolocation after permission |
 | Camera | Camera1 preview and JPEG, V4L2 | Not yet | Not yet |
 | WebView pages | Chrome or Chromium | Chrome, Chromium or WebView2 | No |
@@ -82,7 +82,7 @@ The fork keeps the upstream statistics behaviour and opt-out. [What is sent, and
 
 ### Microphone
 
-Linux hosts record from the computer's default ALSA capture device, and Windows hosts use the default winmm `waveIn` input. This is the native path behind Android's `AudioRecord`:
+Linux hosts record from the computer's default ALSA capture device, Windows hosts use the default winmm `waveIn` input, and the browser uses `getUserMedia` with Web Audio. This is the native path behind Android's `AudioRecord`:
 
 ```java
 AudioRecord record = new AudioRecord(
@@ -105,7 +105,7 @@ if (record.getState() == AudioRecord.STATE_INITIALIZED) {
 
 An app that declares `RECORD_AUDIO` gets the normal permission question. The app's settings page lists the microphone group, and `AppOpsManager` allow, ignore and deny states are respected. Without permission, `AudioRecord` stays uninitialized.
 
-The default capture device must exist and be readable by the user running TinyDroid-Next. On Linux that is the default ALSA capture device; on Windows it is the default `waveIn` input device. If the computer has no capture device, `AudioRecord` initializes but `startRecording()` fails cleanly and reads return no data.
+The default capture device must exist and be readable by the user running TinyDroid-Next. On Linux that is the default ALSA capture device; on Windows it is the default `waveIn` input device. In the browser, the page asks for microphone permission; browsers usually require HTTPS or localhost, and some wait for a click or tap before asking. If the computer has no capture device or permission is refused, `AudioRecord` initializes but `startRecording()` fails cleanly and reads return no data.
 
 ### Location
 
@@ -188,11 +188,11 @@ The full design is in [docs/architecture.md](docs/architecture.md).
 
 ## What works and what does not
 
-Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264 and H.265, sound, microphone capture on Linux and Windows, configured or browser location, Linux Camera1 preview and JPEG, files, the clipboard, split APKs, and the network.
+Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264 and H.265, sound, microphone capture on Linux, Windows and in the browser, configured or browser location, Linux Camera1 preview and JPEG, files, the clipboard, split APKs, and the network.
 
 Upstream Tinydroid tried 368 free apps from F-Droid: 169 do what they are for (152 outright and 17 with limits), 179 start but mostly want an account, a server or a second device before they show more, and 20 do not work. [The upstream list](docs/apps.md)
 
-Not there: Camera2 and CameraX, video recording, sensors, Bluetooth, NFC, USB, telephone, Google Play and everything that needs it, and 32-bit libraries. Microphone capture is on Linux and Windows, not in the browser. Camera capture is Linux Camera1 only. Location uses a configured fix on Linux and Windows, or the browser's geolocation in the page. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
+Not there: Camera2 and CameraX, video recording, sensors, Bluetooth, NFC, USB, telephone, Google Play and everything that needs it, and 32-bit libraries. Microphone capture is on Linux, Windows and in the browser. Camera capture is Linux Camera1 only. Location uses a configured fix on Linux and Windows, or the browser's geolocation in the page. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
 
 ## One device per computer
 
