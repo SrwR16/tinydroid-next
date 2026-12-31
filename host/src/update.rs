@@ -357,6 +357,80 @@ pub fn apply_helper(args: &[String]) -> i32 {
     fail("the new program did not start; the previous program was restored".into())
 }
 
+/// Put <program>.previous back after the current process exits. Used when a
+/// new version starts but behaves badly in ways the health marker cannot see.
+#[cfg(target_os = "linux")]
+pub fn rollback_helper(args: &[String]) -> i32 {
+    // --rollback-helper <pid> <data> <target> -- <launch args...>
+    let (pid, data, target) = match (args.get(1), args.get(2), args.get(3)) {
+        (Some(p), Some(d), Some(t)) => (p.parse::<u32>().unwrap_or(u32::MAX), d.as_str(), t.as_str()),
+        _ => { eprintln!("update: bad rollback helper arguments"); return 2; }
+    };
+    let launch: Vec<&str> = args.iter().skip_while(|a| a.as_str() != "--").skip(1).map(String::as_str).collect();
+    let dir = Path::new(data).join("update");
+    let boot = dir.join("boot");
+    let healthy = dir.join("healthy");
+    let prev = std::path::PathBuf::from(format!("{target}.previous"));
+    let aside = std::path::PathBuf::from(format!("{target}.rolled-back"));
+    let _ = std::fs::remove_file(dir.join("error.txt"));
+    let fail = |m: String| fail(&dir, m);
+    if let Err(e) = wait_parent(pid, &dir) { return fail(e); }
+    if !prev.is_file() || prev.metadata().map_or(true, |m| m.len() == 0) { return fail("there is no previous program to roll back to".into()); }
+    let _ = std::fs::remove_file(&healthy);
+    if let Err(e) = std::fs::write(&boot, "rollback\n") { return fail(format!("cannot write boot marker: {e}")); }
+    let _ = std::fs::remove_file(&aside);
+    if let Err(e) = std::fs::rename(target, &aside) { let _ = std::fs::remove_file(&boot); return fail(format!("cannot move the current program aside: {e}")); }
+    if let Err(e) = std::fs::rename(&prev, target) {
+        let _ = std::fs::rename(&aside, target);
+        let _ = std::fs::remove_file(&boot);
+        return fail(format!("cannot restore the previous program: {e}"));
+    }
+    let mut child = match std::process::Command::new(target).args(&launch).spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = std::fs::rename(target, &prev);
+            let _ = std::fs::rename(&aside, target);
+            let _ = std::fs::remove_file(&boot);
+            return fail(format!("cannot start the previous program: {e}"));
+        }
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut started = false;
+    loop {
+        if healthy.exists() { started = true; break; }
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {}
+            Err(_) => break,
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = std::fs::remove_file(dir.join("helper"));
+    if started {
+        let _ = std::fs::remove_file(&boot);
+        let _ = std::fs::remove_file(&aside);
+        return 0;
+    }
+    let _ = std::fs::remove_file(&healthy);
+    let _ = std::fs::remove_file(&boot);
+    let _ = std::fs::remove_file(target);
+    if let Err(e) = std::fs::rename(&aside, target) {
+        return fail(format!("the previous program did not start, and the current program could not be restored: {e}"));
+    }
+    fail("the previous program did not start; the current program was restored".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn rollback_helper(_args: &[String]) -> i32 {
+    eprintln!("update: rollback is not implemented on this platform yet");
+    1
+}
+
 #[cfg(not(target_os = "linux"))]
 pub fn apply_helper(_args: &[String]) -> i32 {
     eprintln!("update: applying updates is not implemented on this platform yet");
@@ -392,6 +466,34 @@ pub fn apply(data: &str) -> Result<String, String> {
     let _ = std::fs::remove_file(dir.join("error.txt"));
     Ok(format!("Update helper started for {}. Close TinyDroid-Next now if it is open. The helper checks the file, keeps the previous program, and restores it if the new one does not start healthy.", text.lines().find_map(|l| l.strip_prefix("version=")).unwrap_or("the new version")))
 }
+
+/// Start the helper that restores <program>.previous after this process exits.
+#[cfg(target_os = "linux")]
+pub fn rollback(data: &str) -> Result<String, String> {
+    let target = std::env::current_exe().map_err(|e| format!("cannot find the current program: {e}"))?;
+    let prev = std::path::PathBuf::from(format!("{}.previous", target.display()));
+    if !prev.is_file() { return Err(format!("no previous program at {}", prev.display())); }
+    let dir = Path::new(data).join("update");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let data_abs = std::path::absolute(data).map_err(|e| format!("{data}: {e}"))?;
+    let helper = dir.join("helper");
+    let part = dir.join("helper.part");
+    std::fs::copy(&target, &part).map_err(|e| format!("cannot copy the helper: {e}"))?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("cannot mark the helper executable: {e}"))?;
+    }
+    std::fs::rename(&part, &helper).map_err(|e| format!("cannot place the helper: {e}"))?;
+    let launch = std::env::args().skip(1).filter(|a| !matches!(a.as_str(), "--rollback" | "--apply-update" | "--download-update" | "--check-update")).collect::<Vec<_>>();
+    let mut cmd = std::process::Command::new(&helper);
+    cmd.arg("--rollback-helper").arg(std::process::id().to_string()).arg(&data_abs).arg(&target).arg("--").args(&launch);
+    cmd.spawn().map_err(|e| format!("cannot start the rollback helper: {e}"))?;
+    let _ = std::fs::remove_file(dir.join("error.txt"));
+    Ok(format!("Rollback helper started for {}. Close TinyDroid-Next now if it is open. It restores {} and starts it again.", target.display(), prev.display()))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn rollback(_data: &str) -> Result<String, String> { Err("rollback is not implemented on this platform yet".into()) }
 
 #[cfg(not(target_os = "linux"))]
 pub fn apply(_data: &str) -> Result<String, String> { Err("applying updates is not implemented on this platform yet".into()) }
@@ -474,5 +576,49 @@ mod tests {
         assert!(!verify_signature(pk, b"x", &sig));
         assert!(!verify_signature("not a key", b"", &sig));
         assert!(hex_bytes::<32>(UPDATE_KEY).is_some());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rollback_restores_previous_or_keeps_current() {
+        use std::os::unix::fs::PermissionsExt;
+        fn make(name: &str, target_body: &str, prev_body: &str) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf, Vec<String>) {
+            let base = std::env::temp_dir().join(format!("tinydroid-rollback-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&base);
+            let data = base.join("data");
+            std::fs::create_dir_all(data.join("update")).unwrap();
+            let target = base.join("tinydroid");
+            std::fs::write(&target, target_body).unwrap();
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let prev = base.join("tinydroid.previous");
+            std::fs::write(&prev, prev_body).unwrap();
+            std::fs::set_permissions(&prev, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let launch = base.join("launch.log");
+            let args = vec!["--rollback-helper".into(), "0".into(), data.to_string_lossy().into_owned(), target.to_string_lossy().into_owned(), "--".into(), launch.to_string_lossy().into_owned()];
+            (base, data, target, args)
+        }
+        let base = std::env::temp_dir().join(format!("tinydroid-rollback-ok-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("data");
+        let dir = data.join("update");
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = base.join("tinydroid");
+        let old = format!("#!/bin/sh\necho \"version={}\\npid=1\\n\" > \"{}/healthy\"\nsleep 0.2\n", env!("CARGO_PKG_VERSION"), dir.display());
+        std::fs::write(&target, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let prev = base.join("tinydroid.previous");
+        std::fs::write(&prev, &old).unwrap();
+        std::fs::set_permissions(&prev, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let launch = base.join("launch.log");
+        let args = vec!["--rollback-helper".into(), "0".into(), data.to_string_lossy().into_owned(), target.to_string_lossy().into_owned(), "--".into(), launch.to_string_lossy().into_owned()];
+        assert_eq!(rollback_helper(&args), 0);
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), old);
+        assert!(!prev.exists() && !base.join("tinydroid.rolled-back").exists());
+        let _ = std::fs::remove_dir_all(&base);
+        let (base2, data2, target2, args2) = make("bad", "#!/bin/sh\necho current\n", "#!/bin/sh\nexit 1\n");
+        assert_eq!(rollback_helper(&args2), 1);
+        assert_eq!(std::fs::read_to_string(&target2).unwrap(), "#!/bin/sh\necho current\n");
+        assert!(data2.join("update").join("error.txt").exists());
+        let _ = std::fs::remove_dir_all(&base2);
     }
 }

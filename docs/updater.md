@@ -2,7 +2,7 @@
 
 TinyDroid-Next is a fork of [Tinydroid](https://github.com/zhinea/tinydroid). This document designs the updater before any code can replace a running program. The goal is simple: a failed check, download, replacement or first start must leave the device usable and must never touch apps, accounts, settings or the shared storage.
 
-The Linux check, signed manifest, verified download and apply-helper slice is implemented and documented below. Manual rollback and Windows apply are still open.
+The Linux check, signed manifest, verified download, apply-helper and rollback slice is implemented and documented below. Windows networking and Windows apply are still open.
 
 ## What exists now
 
@@ -76,7 +76,8 @@ The signing key stays in a GitHub Actions secret. The public key is compiled int
 - `--apply-update` on Linux copies the current program to `storage/update/helper`, starts it with the parent process id, and exits. The helper waits for the old process to end, verifies the asset SHA256 again, writes `<program>.next`, flushes it, moves the old program to `<program>.previous`, moves the new program into place and starts it with the same user arguments.
 - Before starting the new program the helper writes `storage/update/boot`. The new program writes `storage/update/healthy` through `update::booted` only after it has repaired the image through `own::mend`, created the machine and opened the app or home screen. If the new program exits or does not become healthy within 20 seconds, the helper restores `<program>.previous`, starts the old program again and writes `storage/update/error.txt`. On success it clears `boot`, `pending` and `asset.bin` and keeps `<program>.previous`.
 - The helper never runs `own::mend` itself and never touches `storage/data`, apps, accounts or the image. Unit tests cover a successful swap and a failing new program that is rolled back.
-- Manual `--rollback`, Windows networking and the Windows helper are not implemented yet. Key rotation needs a later release that trusts both the old and new public keys.
+- `--rollback` on Linux starts the same helper in rollback mode. It moves the current program to `<program>.rolled-back`, restores `<program>.previous`, starts it with the same arguments and waits for the healthy marker. If the previous program does not start, it puts the current program back and writes `error.txt`. A successful rollback removes `<program>.rolled-back` and keeps the restored program in place.
+- Windows networking, the Windows helper and key rotation are not implemented yet. Key rotation needs a later release that trusts both the old and new public keys.
 
 ## Two implementations of the network boundary
 
