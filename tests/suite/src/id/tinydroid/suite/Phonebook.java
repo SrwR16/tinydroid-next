@@ -116,8 +116,11 @@ class Phonebook {
         });
         s.test("permissions are asked for", () -> {
             try { r.query(Contacts.CONTENT_URI, null, null, null, null); eq(1, 2); } catch (SecurityException e) { eq(e.getMessage().contains("android.permission.READ_CONTACTS"), true); }
-            // there is no camera, so nobody is asked about it; the microphone is there, and asks
-            eq(ask(s, want(s, permission.CAMERA)), "7[-1]");
+            // a computer with a camera asks about it; one without a camera is not asked
+            if (android.hardware.Camera.getNumberOfCameras() > 0) {
+                eq(ask(s, want(s, permission.CAMERA), "Allow"), "7[0]");
+                eq(s.checkSelfPermission(permission.CAMERA), PackageManager.PERMISSION_GRANTED);
+            } else eq(ask(s, want(s, permission.CAMERA)), "7[-1]");
             eq(ask(s, want(s, permission.RECORD_AUDIO), "Allow"), "7[0]");
             eq(s.checkSelfPermission(permission.RECORD_AUDIO), PackageManager.PERMISSION_GRANTED);
             eq(ask(s, want(s, permission.ACCESS_FINE_LOCATION, permission.ACCESS_COARSE_LOCATION), "Allow"), "7[0, 0]");
@@ -149,6 +152,23 @@ class Phonebook {
                 eq(Math.abs(l.getLatitude()) <= 90 && Math.abs(l.getLongitude()) <= 180 && l.getAccuracy() > 0, true);
                 eq(l.getTime() > 0 && l.getElapsedRealtimeNanos() > 0, true);
             }
+        });
+        s.test("camera", () -> {
+            if (android.hardware.Camera.getNumberOfCameras() == 0) return;
+            if (s.checkSelfPermission(permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                eq(ask(s, want(s, permission.CAMERA), "Allow"), "7[0]");
+            }
+            android.hardware.Camera c = android.hardware.Camera.open(0);
+            try {
+                android.hardware.Camera.CameraInfo info = new android.hardware.Camera.CameraInfo();
+                android.hardware.Camera.getCameraInfo(0, info);
+                eq(info.facing, android.hardware.Camera.CameraInfo.CAMERA_FACING_BACK);
+                android.hardware.Camera.Parameters p = c.getParameters();
+                eq(p.getPreviewSize().width > 0 && p.getPreviewSize().height > 0, true);
+                eq(p.getPreviewFormat(), android.graphics.ImageFormat.NV21);
+                eq(p.getPictureFormat(), android.graphics.ImageFormat.JPEG);
+                c.setParameters(p);
+            } finally { c.release(); }
         });
         s.test("contacts", () -> {
             eq(all(s, Contacts.CONTENT_URI, "_id", null, null), "");

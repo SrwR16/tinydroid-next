@@ -598,6 +598,9 @@ Microphone
 Allow {0} to record audio?
 要允许“{0}”录音吗？
 
+Allow {0} to take pictures and record video?
+要允许“{0}”拍照和录像吗？
+
 Location
 位置
 

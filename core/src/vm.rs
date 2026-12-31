@@ -358,6 +358,16 @@ pub trait Host {
     fn microphone_close(&mut self) {}
     /// Where this computer is, if it knows: latitude, longitude, accuracy in metres.
     fn location(&self) -> Option<(f64, f64, f64)> { None }
+    /// How many cameras this computer has.
+    fn camera_count(&self) -> usize { 0 }
+    /// Open a camera at about this size. False: there is none, or it is busy.
+    fn camera_open(&mut self, _width: u32, _height: u32) -> bool { false }
+    /// The size of the open camera's frames.
+    fn camera_size(&self) -> (u32, u32) { (0, 0) }
+    /// One frame as NV21. 0: none yet.
+    fn camera_read(&mut self, _out: &mut [u8]) -> usize { 0 }
+    /// Close the camera.
+    fn camera_close(&mut self) {}
     /// The browser of this computer shows web pages (fw/web.rs, tinydroid.WebEngine): a line that says what is wanted. False: there is none.
     fn web(&mut self, _cmd: &str) -> bool { false }
     /// The next thing it has said: the number of a page, and a message of the DevTools protocol.

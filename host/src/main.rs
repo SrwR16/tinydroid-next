@@ -49,7 +49,7 @@ use tinydroid_core::tr;
 /// Where the picture goes
 #[derive(Clone)]
 enum View { Nowhere, Front(std::rc::Rc<std::cell::RefCell<dyn serve::Front>>), #[cfg(windows)] Window }
-struct H { data: String, /* a file with code that is being written (vault.rs) */ shelf: Option<std::fs::File>, t0: std::time::Instant, seen: std::cell::Cell<(u64, u64)>, quiet: i32, net: net::Net, sound: std::rc::Rc<std::cell::RefCell<Sound>>, mic: os::sound::Mic, view: View, fonts: fonts::Fonts }
+struct H { data: String, /* a file with code that is being written (vault.rs) */ shelf: Option<std::fs::File>, t0: std::time::Instant, seen: std::cell::Cell<(u64, u64)>, quiet: i32, net: net::Net, sound: std::rc::Rc<std::cell::RefCell<Sound>>, mic: os::sound::Mic, cam: os::camera::Cam, view: View, fonts: fonts::Fonts }
 /// The test app has said that it is done.
 static SUITE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// What the device plays, on its way to the window
@@ -93,6 +93,11 @@ impl Host for H {
         if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) { return None; }
         Some((lat, lon, acc))
     }
+    fn camera_count(&self) -> usize { os::camera::count() }
+    fn camera_open(&mut self, width: u32, height: u32) -> bool { self.cam.open(width, height) }
+    fn camera_size(&self) -> (u32, u32) { self.cam.size() }
+    fn camera_read(&mut self, out: &mut [u8]) -> usize { self.cam.read(out) }
+    fn camera_close(&mut self) { self.cam.close() }
     /// While a computer sleeps, the clock of Windows goes on and that of Linux stands still. Apps know the latter:
     /// hours that nobody saw pass do not count, or everything that was to happen in them would happen at once.
     fn now(&self) -> u64 {
@@ -448,7 +453,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     });
     if o.program {
         return prog::be(|lent| {
-            let host = Box::new(H { data: o.data.clone(), shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: if cfg!(feature = "trace") && std::env::var_os("TINYDROID_LOUD").is_some() { 0 } else { 8 }, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: Default::default(), mic: Default::default(), view: View::Nowhere, fonts: Default::default() });
+            let host = Box::new(H { data: o.data.clone(), shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: if cfg!(feature = "trace") && std::env::var_os("TINYDROID_LOUD").is_some() { 0 } else { 8 }, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: Default::default(), mic: Default::default(), cam: Default::default(), view: View::Nowhere, fonts: Default::default() });
             let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
             if !o.share.is_empty() { let _ = fs.share(&o.share); }
             for x in lent.chunks(2) { fs.bind(&x[0], &x[1]); }
@@ -478,7 +483,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     let page = page.or(screen.map(|s| -> std::rc::Rc<std::cell::RefCell<dyn serve::Front>> { std::rc::Rc::new(std::cell::RefCell::new(s.0)) }));
     let view = match &page { Some(w) => View::Front(w.clone()), #[cfg(windows)] None if o.window => View::Window, None => View::Nowhere };
-    let host = Box::new(H { data: o.data.clone(), shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: sound.clone(), mic: Default::default(), view, fonts: Default::default() });
+    let host = Box::new(H { data: o.data.clone(), shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: sound.clone(), mic: Default::default(), cam: Default::default(), view, fonts: Default::default() });
     let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
     if !o.share.is_empty() { if let Err(e) = fs.share(&o.share) { eprintln!("--share: {e}"); } }
     let mut guest = String::new();

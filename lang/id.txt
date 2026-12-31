@@ -598,6 +598,9 @@ Mikrofon
 Allow {0} to record audio?
 Izinkan {0} merekam audio?
 
+Allow {0} to take pictures and record video?
+Izinkan {0} mengambil gambar dan merekam video?
+
 Location
 Lokasi
 

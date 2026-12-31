@@ -671,6 +671,9 @@ fn px(h: i64) -> &'static mut Proxy { unsafe { &mut *(h as usize as *mut Proxy) 
 fn unref_root(p: &Proxy) { if let Some(s) = &p.surf { let mut b = s.borrow_mut(); if let Content::Root(n) = &b.c { if Rc::ptr_eq(n, &p.root) { b.c = Content::None; } } } }
 
 fn native_of(vm: &Vm, o: Ref, f: &str) -> i64 { if o == 0 { 0 } else { vm.get_field(o, f) as i64 } }
+/// The Surface behind an android.view.Surface or an android.graphics.SurfaceTexture, for a producer such as the camera.
+pub fn surface_of(vm: &Vm, o: Ref) -> Option<SurfRc> { let h = native_of(vm, o, "mNativeObject"); if h == 0 { return None; } let s = sf(h); if s.borrow().id == 0 { None } else { Some(s.clone()) } }
+pub fn texture_of(vm: &Vm, o: Ref) -> Option<SurfRc> { let h = native_of(vm, o, "mSurfaceTexture"); if h == 0 { return None; } let s = sf(h); if s.borrow().id == 0 { None } else { Some(s.clone()) } }
 /// Push a finished buffer into a surface; for a SurfaceTexture tell its listener.
 pub fn queue(vm: &mut Vm, s: &SurfRc, b: Rc<Bmp>) { let now = vm.host.now() as i64; queue_at(vm, s, b, now) }
 /// The same with the time that its producer gave it: apps that work on videos go by that

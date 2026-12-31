@@ -303,6 +303,8 @@ Video players often put the planes of a picture into textures and compute the co
 
 Sound files are decoded in `core/src/sound` (MP3, Vorbis, Opus, FLAC, WAV; AAC by Symphonia), a piece at a time. `fw/audio.rs` mixes what all tracks have. OpenSL ES and AAudio are on top of the same mixer (`a64/sound.rs`). The same file holds the native side of `AudioRecord`: recording state, PCM conversion and position events. The host provides capture through the `Host` trait; Linux implements it in `host/src/unix/sound.rs` with non-blocking ALSA reads, while other hosts answer that there is no microphone. `Sys.mayRecord` checks both the `RECORD_AUDIO` permission and its AppOps switch before a recorder initializes.
 
+Camera1 is in `fw/camera.rs`, with the host side in `host/src/unix/camera.rs`. Linux reads `/dev/video0` through V4L2 memory-mapped streaming, converts YUYV to NV21, and hands frames to `Camera` preview surfaces as RGBA. `takePicture` turns the last frame into JPEG with `gfx/jpeg.rs` and posts shutter and compressed-image callbacks. `Sys.mayCamera` checks `CAMERA` and its AppOps switch. Camera2, MediaRecorder video and preview callbacks are still missing.
+
 ## Game mode
 
 A game may use as much memory, as many cores and as many frames as it wants. `Prefs.decide` says whether an app is one before any of its code runs. In game mode the keeper of the memory does nothing, the ARM64 translator starts earlier and has all of its space, OpenGL gets as many helpers as there are cores, and the app sees a device with 4 GB of RAM (`game` in `fw/os.rs`). Every app gets a new process, so nothing has to be undone.
@@ -323,7 +325,7 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 
 - `Jobs.java` runs jobs of `JobScheduler` while their app is open. Unfinished ones are written down and go on when it is opened again. Nothing runs in the background. The same holds for alarms and for `Sync.java`, which wakes the `SyncAdapter` of an app.
 - `Accounts.java` is the account manager. It has the accounts that apps make themselves, in `data/system/app-accounts`. That file is sealed on Windows and hidden from apps (`host/src/vault.rs`).
-- Permissions are asked for once for each group (`Ask.java`), including the microphone and location; after two refusals nobody asks again, and the page of the app in the settings changes them. What is granted is in `data/system/grants`. The camera and the telephone do not exist, so these are refused without a question.
+- Permissions are asked for once for each group (`Ask.java`), including the microphone, camera and location; after two refusals nobody asks again, and the page of the app in the settings changes them. What is granted is in `data/system/grants`. A camera group is skipped on a computer with no camera. The telephone does not exist, so it is refused without a question.
 - Location is `Where.java`, the `ILocationManager` service. It offers `gps`, `network`, `passive` and `fused`, checks the location permission and `location_mode`, delivers last/current/periodic fixes on the main looper, and reads the configured fix from `/data/system/location` (written by `adb shell location set`) or from the host (`TINYDROID_LOCATION`). There is no real GPS or network geolocation behind it.
 - The app runs in the same process as the services. Permissions are checked by the providers (`Table.need`); they do not protect files against an app that opens their path itself. Tinydroid is not a sandbox for malware. See "What an app can reach".
 

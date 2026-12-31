@@ -20,7 +20,8 @@ Nothing here has a date.
 | Services that a manifest puts into a second process are not started | `java/tinydroid/Am.java` |
 | Of the other apps that an app sees, a search finds only the main activities, not what else takes an intent, and no providers | `others` in `java/tinydroid/Pm.java` |
 | Debugger (JDWP) | `core/src/adb/`, `core/src/interp.rs` |
-| Camera, sensors | `java/tinydroid/Services.java`, `core/src/fw/bits.rs` |
+| Camera2, CameraX, video recording, preview callbacks, and camera on Windows and in the browser; Camera1 preview and JPEG now work on Linux | `core/src/fw/camera.rs`, `host/src/unix/camera.rs` |
+| Sensors | `java/tinydroid/Services.java`, `core/src/fw/bits.rs` |
 | Location from a real host source (GPS, network or browser geolocation); now it uses a configured fix | `java/tinydroid/Where.java`, `host/src/main.rs` |
 | Microphone capture on Windows and in the browser, and capture through MediaRecorder or OpenSL ES | `host/src/win/sound.rs`, `host/src/unix/sound.rs`, `core/src/fw/audio.rs` |
 | A decoder for AV1 and one for VP9; now only apps that bring their own can play these | `core/src/h265/` shows how one is built in |
