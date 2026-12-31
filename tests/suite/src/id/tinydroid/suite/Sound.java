@@ -1,5 +1,6 @@
 package id.tinydroid.suite;
 
+import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
 import android.media.*;
 import android.net.Uri;
@@ -45,6 +46,57 @@ class Sound {
             // again and again, and what is not sound at all
             MediaPlayer p = MediaPlayer.create(s, R.raw.ogg_stereo); p.setLooping(true); p.start(); Thread.sleep(1300); eq(p.isPlaying(), true); eq(p.getCurrentPosition() < 510, true); p.stop(); p.release();
             File f = new File(s.getCacheDir(), "other.mp3"); Suite.write(f, "this is no music, only some words that are long enough"); MediaPlayer q = new MediaPlayer(); q.setDataSource(f.getPath()); try { q.prepare(); eq(1, 2); } catch (IOException e) { } q.release(); f.delete();
+        });
+        s.test("microphone", () -> {
+            int min = AudioRecord.getMinBufferSize(48000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            eq(min, 1920 * 2);
+            eq(AudioRecord.getMinBufferSize(48000, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_FLOAT), 1920 * 2 * 4);
+            eq(AudioRecord.getMinBufferSize(48000, AudioFormat.CHANNEL_IN_MONO, 99), AudioRecord.ERROR_BAD_VALUE);
+            // without the permission the recorder does not initialize; with it, it asks once and then works
+            boolean had = s.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+            if (!had) {
+                AudioRecord no = new AudioRecord(MediaRecorder.AudioSource.MIC, 48000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, min);
+                eq(no.getState(), AudioRecord.STATE_UNINITIALIZED); no.release();
+                eq(Phonebook.ask(s, Phonebook.want(s, android.Manifest.permission.RECORD_AUDIO), "Allow"), "7[0]");
+            }
+            AudioRecord r = new AudioRecord(MediaRecorder.AudioSource.MIC, 48000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, min);
+            try {
+                eq(r.getState(), AudioRecord.STATE_INITIALIZED);
+                eq(r.getSampleRate(), 48000); eq(r.getChannelCount(), 1); eq(r.getAudioFormat(), AudioFormat.ENCODING_PCM_16BIT);
+                eq(r.getBufferSizeInFrames(), min / 2);
+                eq(r.getRecordingState(), AudioRecord.RECORDSTATE_STOPPED);
+                eq(r.setNotificationMarkerPosition(480), 0); eq(r.getNotificationMarkerPosition(), 480);
+                eq(r.setPositionNotificationPeriod(480), 0); eq(r.getPositionNotificationPeriod(), 480);
+                short[] b = new short[960];
+                eq(r.read(b, 0, b.length, AudioRecord.READ_NON_BLOCKING), 0);
+                r.startRecording();
+                if (r.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                    // a computer with a microphone: samples come, and a timestamp says where they are
+                    int n = 0; long end = System.nanoTime() + 2_000_000_000L;
+                    while (n < b.length && System.nanoTime() < end) {
+                        int k = r.read(b, n, b.length - n, AudioRecord.READ_NON_BLOCKING);
+                        if (k < 0) throw new AssertionError("read " + k);
+                        n += k; if (k == 0) Thread.sleep(5);
+                    }
+                    eq(n, b.length);
+                    AudioTimestamp ts = new AudioTimestamp();
+                    eq(r.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC), 0);
+                    eq(ts.framePosition >= b.length, true);
+                    byte[] raw = new byte[1920];
+                    eq(r.read(raw, 0, raw.length, AudioRecord.READ_NON_BLOCKING) >= 0, true);
+                    java.nio.ByteBuffer direct = java.nio.ByteBuffer.allocateDirect(1920);
+                    eq(r.read(direct, direct.capacity(), AudioRecord.READ_NON_BLOCKING) >= 0, true);
+                }
+                r.stop();
+                eq(r.getRecordingState(), AudioRecord.RECORDSTATE_STOPPED);
+                eq(r.read(b, 0, b.length, AudioRecord.READ_NON_BLOCKING), 0);
+            } finally { r.release(); }
+            // 8-bit and float recorders can be configured as well
+            for (int fmt : new int[] { AudioFormat.ENCODING_PCM_8BIT, AudioFormat.ENCODING_PCM_FLOAT }) {
+                int n = AudioRecord.getMinBufferSize(44100, AudioFormat.CHANNEL_IN_STEREO, fmt);
+                AudioRecord x = new AudioRecord(MediaRecorder.AudioSource.MIC, 44100, AudioFormat.CHANNEL_IN_STEREO, fmt, n);
+                eq(x.getState(), AudioRecord.STATE_INITIALIZED); eq(x.getChannelCount(), 2); eq(x.getAudioFormat(), fmt); x.release();
+            }
         });
         s.test("sound codecs", () -> {
             // the MP3 file taken apart by hand: 44100 Hz, two channels, 64 kbit/s, 208 or 209 bytes a frame; the first one is only a note

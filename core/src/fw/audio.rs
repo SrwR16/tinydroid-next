@@ -292,8 +292,315 @@ pub fn register(n: &mut Nats) {
     });
     n.n("native_setOutputDevice", |_, _| Ok(1));
     n.n("native_getPortId", |_, _| Ok(1));
+
+    n.class("Landroid/media/AudioRecord;");
+    n.n("native_get_min_buff_size", |_, a| {
+        let (rate, ch, fmt) = (a.i(0), a.i(1), a.i(2));
+        let b = match fmt { 1 | 2 => 2, 3 => 1, 4 => 4, _ => return Ok(0) };
+        if !(4_000..=192_000).contains(&rate) || !(1..=8).contains(&ch) { return Ok(0); }
+        Ok((min_frames(rate as u32) * ch as usize * b) as u64)
+    });
+    n.n("native_setup", |vm, a| {
+        let (this, weak, rates, sessions) = (a.r(0), a.r(1), a.r(3), a.r(8));
+        let st = [this, weak, rates, sessions, a.u(4), a.u(5), a.u(6), a.u(7), a.u(10), a.u(11)];
+        let c = vm.boot("Ltinydroid/Sys;");
+        let m = vm.method(c, "mayRecord", "()Z");
+        Err(Trap::call(m, &[]).then(setup_after, &st, 0b1111))
+    });
+    fn free_rec(vm: &mut Vm, a: A) -> NRes {
+        let h = vm.get_field(a.r(0), "mNativeRecorderInJavaObj");
+        if h == 0 { return Ok(0); }
+        vm.set_field(a.r(0), "mNativeRecorderInJavaObj", 0);
+        vm.set_field(a.r(0), "mNativeCallbackCookie", 0);
+        vm.set_field(a.r(0), "mNativeDeviceCallback", 0);
+        let rec = *unsafe { Box::from_raw(h as usize as *mut Rc<RefCell<Rec>>) };
+        let recording = rec.borrow().st == RecSt::Recording;
+        if recording { vm.host.microphone_close(); }
+        let mut r = rec.borrow_mut();
+        r.st = RecSt::Stopped;
+        let peer = std::mem::take(&mut r.peer);
+        drop(r);
+        if peer != 0 { vm.drop_global(peer); }
+        Ok(0)
+    }
+    n.n("native_release", free_rec);
+    n.n("native_finalize", free_rec);
+    n.n("native_start", |vm, a| {
+        let Some(rec) = rec_of(vm, a) else { return rec_missing("start()").map(|_: ()| 0); };
+        let (rate, ch, st) = { let r = rec.borrow(); (r.rate, r.ch, r.st) };
+        if st == RecSt::Recording { return Ok(0); }
+        if !vm.host.microphone(rate, ch) { return Ok(-3i32 as u32 as u64); }
+        let mut r = rec.borrow_mut();
+        r.st = RecSt::Recording;
+        r.pos = 0;
+        Ok(0)
+    });
+    n.n("native_stop", |vm, a| {
+        let Some(rec) = rec_of(vm, a) else { return rec_missing("stop()").map(|_: ()| 0); };
+        let recording = { let mut r = rec.borrow_mut(); let was = r.st == RecSt::Recording; r.st = RecSt::Stopped; r.pos = 0; was };
+        if recording { vm.host.microphone_close(); }
+        Ok(0)
+    });
+    n.n("native_read_in_byte_array", |vm, a| {
+        let (arr, off, n) = (a.r(1), a.u(2) as usize, a.u(3) as usize);
+        let total = rec_of(vm, a).map_or(0, |r| { let r = r.borrow(); n / r.frame() });
+        read_into(vm, a, Dst::Bytes(arr, off), a.z(4), total)
+    });
+    n.n("native_read_in_short_array", |vm, a| {
+        let (arr, off, n) = (a.r(1), a.u(2) as usize, a.u(3) as usize);
+        let total = rec_of(vm, a).map_or(0, |r| { let r = r.borrow(); (n * 2) / r.frame() });
+        read_into(vm, a, Dst::Shorts(arr, off), a.z(4), total)
+    });
+    n.n("native_read_in_float_array", |vm, a| {
+        let (arr, off, n) = (a.r(1), a.u(2) as usize, a.u(3) as usize);
+        let total = rec_of(vm, a).map_or(0, |r| { let r = r.borrow(); (n * 4) / r.frame() });
+        read_into(vm, a, Dst::Floats(arr, off), a.z(4), total)
+    });
+    n.n("native_read_in_direct_buffer", |vm, a| {
+        let (buf, size) = (a.r(1), a.u(2) as usize);
+        if buf == 0 || vm.get_field(buf, "address") == 0 { return Ok(-2i32 as u32 as u64); }
+        let cap = vm.get_field(buf, "capacity") as usize;
+        let pos = vm.get_field(buf, "position") as usize;
+        let sh = vm.get_field(buf, "_elementSizeShift") as usize;
+        let avail = cap.saturating_sub(pos) << sh;
+        let n = size.min(avail);
+        let total = rec_of(vm, a).map_or(0, |r| { let r = r.borrow(); n / r.frame() });
+        read_into(vm, a, Dst::Direct(buf), a.z(3), total)
+    });
+    n.n("native_get_buffer_size_in_frames", |vm, a| {
+        let Some(rec) = rec_of(vm, a) else { return rec_missing("frameCount()").map(|_: ()| 0); };
+        let n = rec.borrow().cap;
+        Ok(n as u64)
+    });
+    n.n("native_set_marker_pos", |vm, a| {
+        let Some(rec) = rec_of(vm, a) else { return rec_missing("setMarkerPosition()").map(|_: ()| 0); };
+        if a.i(1) < 0 { return Ok(-2i32 as u32 as u64); }
+        rec.borrow_mut().marker = a.u(1);
+        Ok(0)
+    });
+    n.n("native_get_marker_pos", |vm, a| {
+        let Some(rec) = rec_of(vm, a) else { return rec_missing("getMarkerPosition()").map(|_: ()| 0); };
+        let n = rec.borrow().marker;
+        Ok(n as u64)
+    });
+    n.n("native_set_pos_update_period", |vm, a| {
+        let Some(rec) = rec_of(vm, a) else { return rec_missing("setPositionUpdatePeriod()").map(|_: ()| 0); };
+        if a.i(1) < 0 { return Ok(-2i32 as u32 as u64); }
+        rec.borrow_mut().period = a.u(1);
+        Ok(0)
+    });
+    n.n("native_get_pos_update_period", |vm, a| {
+        let Some(rec) = rec_of(vm, a) else { return rec_missing("getPositionUpdatePeriod()").map(|_: ()| 0); };
+        let n = rec.borrow().period;
+        Ok(n as u64)
+    });
+    n.n("native_get_timestamp", |vm, a| {
+        let Some(rec) = rec_of(vm, a) else { return rec_missing("getTimestamp()").map(|_: ()| 0); };
+        let (pos, recording) = { let r = rec.borrow(); (r.pos, r.st == RecSt::Recording) };
+        if !recording || pos == 0 { return Ok(-3i32 as u32 as u64); }
+        let out = a.r(1);
+        vm.set_field(out, "framePosition", pos);
+        vm.set_field(out, "nanoTime", vm.host.now());
+        Ok(0)
+    });
+    n.n("native_getMetrics", |vm, a| {
+        if rec_of(vm, a).is_none() { return rec_missing("getMetrics()").map(|_: ()| 0); }
+        let c = vm.boot("Landroid/os/PersistableBundle;");
+        let o = vm.heap.new_obj(c);
+        let m = vm.method(c, "<init>", "()V");
+        Err(Trap::call(m, &[o]).then(|_, st, _| Ok(st[0] as u64), &[o], 1))
+    });
+    n.n("native_setInputDevice", |vm, a| {
+        let ok = rec_of(vm, a).is_some() && matches!(a.i(1), 0 | 2);
+        Ok(ok as u64)
+    });
+    n.n("native_getRoutedDeviceId", |vm, a| {
+        let ok = rec_of(vm, a).is_some_and(|r| r.borrow().st == RecSt::Recording);
+        Ok(if ok { 2 } else { 0 })
+    });
+    n.n("native_enableDeviceCallback", |_, _| Ok(0));
+    n.n("native_disableDeviceCallback", |_, _| Ok(0));
+    n.n("native_get_active_microphones", |vm, a| {
+        if rec_of(vm, a).is_none() { return Ok(-3i32 as u32 as u64); }
+        if a.r(1) == 0 { return Ok(-2i32 as u32 as u64); }
+        Ok(0)
+    });
+    n.n("native_getPortId", |vm, a| {
+        if rec_of(vm, a).is_none() { return rec_missing("getId()").map(|_: ()| 0); }
+        Ok(2)
+    });
+    n.n("native_set_preferred_microphone_direction", |vm, a| {
+        if rec_of(vm, a).is_none() { return rec_missing("setPreferredMicrophoneDirection()").map(|_: ()| 0); }
+        Ok(0)
+    });
+    n.n("native_set_preferred_microphone_field_dimension", |vm, a| {
+        if rec_of(vm, a).is_none() { return rec_missing("setPreferredMicrophoneFieldDimension()").map(|_: ()| 0); }
+        Ok(0)
+    });
 }
 
+/// A recording from the microphone: the native side of AudioRecord. The host captures interleaved 16-bit samples at the
+/// rate and channel count that the app asked for; this side turns them into 8-bit, 16-bit or float and fills the app's buffer.
+#[derive(PartialEq, Clone, Copy)]
+enum RecSt { Stopped, Recording }
+struct Rec {
+    rate: u32, ch: u32, fmt: u32, cap: usize, st: RecSt,
+    peer: u32, pos: u64, marker: u32, period: u32,
+}
+fn rec_size(fmt: u32) -> usize { match fmt { 3 => 1, 4 => 4, _ => 2 } }
+fn min_frames(rate: u32) -> usize { (rate as usize / 25).max(256) }
+impl Rec {
+    fn frame(&self) -> usize { self.ch as usize * rec_size(self.fmt) }
+}
+fn rec_of(vm: &Vm, a: A) -> Option<Rc<RefCell<Rec>>> {
+    let h = vm.get_field(a.r(0), "mNativeRecorderInJavaObj");
+    if h == 0 { None } else { Some(unsafe { &*(h as usize as *const Rc<RefCell<Rec>>) }.clone()) }
+}
+fn rec_missing<T>(what: &str) -> Result<T, Trap> { err("Ljava/lang/IllegalStateException;", format!("Unable to retrieve AudioRecord pointer for {what}")) }
+fn post_rec_event(vm: &mut Vm, peer: u32, what: u32) {
+    if peer == 0 { return; }
+    let l = vm.ext.fw.main_looper;
+    if l == 0 { return; }
+    let o = vm.globals[peer as usize];
+    if o == 0 { return; }
+    let g = vm.global(o);
+    vm.ext.fw.loopers[l as usize].cbs.push_back(Cb::Call(g, "Landroid/media/AudioRecord;", "postEventFromNative(Ljava/lang/Object;IIILjava/lang/Object;)V", vec![what, 0, 0, 0]));
+    wake_looper(vm, l);
+}
+fn put_sample(p: *mut u8, fmt: u32, v: i16) {
+    unsafe {
+        match fmt {
+            3 => *p = ((v >> 8) + 128) as u8,
+            4 => (p as *mut f32).write_unaligned(v as f32 / 32768.),
+            _ => (p as *mut i16).write_unaligned(v),
+        }
+    }
+}
+enum Dst { Bytes(Ref, usize), Shorts(Ref, usize), Floats(Ref, usize), Direct(Ref) }
+/// Turn interleaved 16-bit samples into the format and array that the app asked for.
+fn write_frames(vm: &Vm, dst: &Dst, ch: usize, fmt: u32, from: usize, frames: usize, samples: &[i16]) {
+    let n = frames * ch;
+    match dst {
+        Dst::Bytes(arr, off) => {
+            let base = unsafe { vm.heap.ptr(*arr).add(8 + *off) };
+            let s = rec_size(fmt);
+            for i in 0..n { put_sample(unsafe { base.add((from * ch + i) * s) }, fmt, samples[i]); }
+        }
+        Dst::Direct(arr) => {
+            let base = super::buf_at(vm, *arr);
+            let s = rec_size(fmt);
+            for i in 0..n { put_sample(unsafe { base.add((from * ch + i) * s) }, fmt, samples[i]); }
+        }
+        Dst::Shorts(arr, off) => {
+            let base = unsafe { vm.heap.ptr(*arr).add(8 + *off * 2) as *mut i16 };
+            for i in 0..n {
+                let v = match fmt { 3 => samples[i] & !0xff, 4 => (samples[i] as f32 / 32768. * 32767.) as i16, _ => samples[i] };
+                unsafe { base.add(from * ch + i).write_unaligned(v); }
+            }
+        }
+        Dst::Floats(arr, off) => {
+            let base = unsafe { vm.heap.ptr(*arr).add(8 + *off * 4) as *mut f32 };
+            for i in 0..n { unsafe { base.add(from * ch + i).write_unaligned(samples[i] as f32 / 32768.); } }
+        }
+    }
+}
+/// Fill the app's destination, waiting for the host when it is blocking. `total_frames` is the number of frames that fit.
+fn read_into(vm: &mut Vm, a: A, dst: Dst, block: bool, total_frames: usize) -> NRes {
+    let th = vm.t();
+    let waiting = block && th.nstate != 0;
+    let done0 = if block { th.saved as usize } else { 0 };
+    let Some(rec) = rec_of(vm, a) else {
+        if waiting {
+            let out = (th.saved as u64) * th.wseq;
+            th.nstate = 0; th.saved = 0; th.wseq = 0; th.wake_at = u64::MAX;
+            return Ok(out);
+        }
+        return Ok(-3i32 as u32 as u64);
+    };
+    let (ch, fmt, recording, ret_per_frame) = {
+        let r = rec.borrow();
+        let ret = match dst { Dst::Bytes(..) | Dst::Direct(..) => r.frame(), _ => r.ch as usize };
+        (r.ch as usize, r.fmt, r.st == RecSt::Recording, ret)
+    };
+    if block && !waiting { th.nstate = 1; th.saved = 0; th.wseq = ret_per_frame as u64; }
+    let mut done = done0.min(total_frames);
+    if !recording {
+        let out = (done * ret_per_frame) as u64;
+        if block { th.nstate = 0; th.saved = 0; th.wseq = 0; th.wake_at = u64::MAX; }
+        return Ok(out);
+    }
+    loop {
+        let remaining = total_frames - done;
+        if remaining == 0 { break; }
+        if !vm.host.microphone_ready() {
+            let out = if done > 0 { (done * ret_per_frame) as u64 } else { -6i32 as u32 as u64 };
+            if block { th.nstate = 0; th.saved = 0; th.wseq = 0; th.wake_at = u64::MAX; }
+            return Ok(out);
+        }
+        let chunk = remaining.min(4096);
+        let mut tmp = vec![0i16; chunk * ch];
+        let got = vm.host.microphone_read(&mut tmp);
+        let frames = (got / ch).min(chunk);
+        if frames > 0 {
+            write_frames(vm, &dst, ch, fmt, done, frames, &tmp[..frames * ch]);
+            done += frames;
+            if block { th.saved = done as u32; }
+            let (peer, ev, n) = {
+                let mut r = rec.borrow_mut();
+                let p0 = r.pos;
+                r.pos += frames as u64;
+                let p1 = r.pos;
+                let mut ev = [0u32; 2];
+                let mut n = 0;
+                if r.marker != 0 && p0 < r.marker as u64 && p1 >= r.marker as u64 { ev[n] = 2; n += 1; }
+                if r.period != 0 && p0 / r.period as u64 != p1 / r.period as u64 { ev[n] = 3; n += 1; }
+                (r.peer, ev, n)
+            };
+            for &what in &ev[..n] { post_rec_event(vm, peer, what); }
+            if done == total_frames { break; }
+            continue;
+        }
+        if !block { return Ok((done * ret_per_frame) as u64); }
+        th.wake_at = vm.host.now() + 5_000_000;
+        return Err(Trap::Block(Wait::Sleep));
+    }
+    if block { th.nstate = 0; th.saved = 0; th.wseq = 0; th.wake_at = u64::MAX; }
+    Ok((done * ret_per_frame) as u64)
+}
+fn setup_after(vm: &mut Vm, st: &[u32], r: Result<u64, Ref>) -> NRes {
+    match r {
+        Ok(v) if v != 0 => {}
+        Ok(_) => return Ok(-20i32 as u32 as u64),
+        Err(e) => return Err(Trap::Throw(e)),
+    }
+    if st[8] | st[9] != 0 { return Ok(-20i32 as u32 as u64); }
+    let (this, weak, rates, sessions) = (st[0], st[1], st[2], st[3]);
+    if rates == 0 || sessions == 0 { return Ok(-20i32 as u32 as u64); }
+    let mut rate = vm.heap.r32(rates, 8);
+    if rate == 0 { rate = RATE; }
+    if !(4_000..=192_000).contains(&rate) { return Ok(-20i32 as u32 as u64); }
+    let mask = st[4];
+    let imask = st[5];
+    let ch = if imask != 0 { imask.count_ones() } else { mask.count_ones() };
+    if ch == 0 || ch > 8 { return Ok(-17i32 as u32 as u64); }
+    let fmt = match st[6] { 1 | 2 => 2, 3 => 3, 4 => 4, _ => return Ok(-18i32 as u32 as u64) };
+    let bytes = st[7] as usize;
+    if bytes == 0 { return Ok(-16i32 as u32 as u64); }
+    let frame = ch as usize * rec_size(fmt);
+    if bytes % frame != 0 { return Ok(-16i32 as u32 as u64); }
+    let frames = bytes / frame;
+    if frames < min_frames(rate) { return Ok(-20i32 as u32 as u64); }
+    let mut session = vm.heap.r32(sessions, 8);
+    if session == 0 { vm.ext.fw.audio.session += 8; session = vm.ext.fw.audio.session; }
+    let peer = vm.global(weak);
+    let rec = Rc::new(RefCell::new(Rec { rate, ch, fmt, cap: frames, st: RecSt::Stopped, peer, pos: 0, marker: 0, period: 0 }));
+    vm.set_field(this, "mNativeRecorderInJavaObj", crate::handle(rec));
+    vm.set_field(this, "mNativeCallbackCookie", 0);
+    vm.set_field(this, "mNativeDeviceCallback", 0);
+    vm.heap.w32(rates, 8, rate);
+    vm.heap.w32(sessions, 8, session);
+    Ok(0)
+}
 /// A track without Java, for OpenSL ES and AAudio (a64/sound.rs)
 pub struct Voice(Rc<RefCell<Track>>);
 impl Voice {
@@ -327,4 +634,24 @@ impl Voice {
     pub fn volume(&self, l: f32, r: f32) { self.0.borrow_mut().vol = [l, r]; }
     pub fn rate(&self, vm: &mut Vm, r: u32) { advance(vm); self.0.borrow_mut().rate = r; }
     pub fn close(self, vm: &mut Vm) { vm.ext.fw.audio.tracks.retain(|x| !Rc::ptr_eq(x, &self.0)); }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn record_samples_in_each_format() {
+        let mut b = [0u8; 8];
+        for (i, v) in [0i16, 32767, -32768, 16384].iter().enumerate() { put_sample(unsafe { b.as_mut_ptr().add(i * 2) }, 2, *v); }
+        assert_eq!(i16::from_le_bytes([b[0], b[1]]), 0);
+        assert_eq!(i16::from_le_bytes([b[2], b[3]]), 32767);
+        assert_eq!(i16::from_le_bytes([b[4], b[5]]), -32768);
+        assert_eq!(i16::from_le_bytes([b[6], b[7]]), 16384);
+        let mut one = [0u8; 1];
+        for (v, want) in [(0i16, 128u8), (32767, 255), (-32768, 0)] { put_sample(one.as_mut_ptr(), 3, v); assert_eq!(one[0], want); }
+        let mut f = [0u8; 4];
+        put_sample(f.as_mut_ptr(), 4, -16384);
+        assert_eq!(f32::from_le_bytes(f), -0.5);
+        assert_eq!(min_frames(48_000), 1920);
+        assert_eq!(min_frames(8_000), 320);
+    }
 }

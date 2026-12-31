@@ -592,6 +592,12 @@ SMS
 Call logs
 Log panggilan
 
+Microphone
+Mikrofon
+
+Allow {0} to record audio?
+Izinkan {0} merekam audio?
+
 Allow {0} to access your contacts?
 Izinkan {0} mengakses kontak?
 

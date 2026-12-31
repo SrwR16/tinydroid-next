@@ -34,6 +34,14 @@ public final class Sys {
     static native long[] traffic();
     /** Does another thread of the app have something to do right now? */
     static native boolean busy();
+    /** May the app in front record from the microphone? The permission and its AppOps switch both have to say yes. */
+    static boolean mayRecord() {
+        Pm m = Pm.get();
+        if (m.app == null) return true;
+        String p = m.app.packageName;
+        int mode = Ops.get().mode(android.app.AppOpsManager.OP_RECORD_AUDIO, p);
+        return m.perm("android.permission.RECORD_AUDIO", p) == 0 && mode != android.app.AppOpsManager.MODE_IGNORED && mode != android.app.AppOpsManager.MODE_ERRORED;
+    }
     /** The file with the volumes has changed. */
     static native void loud();
     /** Languages with commas between them, as far as the image has their words and rules: English for others. */

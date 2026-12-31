@@ -12,7 +12,7 @@ pub mod real;
 pub mod screen;
 pub mod sock;
 #[cfg(target_os = "linux")]
-mod sound;
+pub mod sound;
 #[cfg(target_os = "linux")]
 mod window;
 #[cfg(target_os = "linux")]

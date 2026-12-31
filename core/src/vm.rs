@@ -348,6 +348,14 @@ pub trait Host {
     fn listening(&self) -> bool { false }
     /// 48 kHz stereo, just played.
     fn audio(&mut self, _pcm: &[i16]) {}
+    /// Open the microphone at `rate` Hz with `channels` interleaved channels, 16 bits a sample. False: there is none, or it is busy.
+    fn microphone(&mut self, _rate: u32, _channels: u32) -> bool { false }
+    /// Recorded samples, interleaved 16 bits. The number of samples is a multiple of the channel count; 0: nothing yet.
+    fn microphone_read(&mut self, _out: &mut [i16]) -> usize { 0 }
+    /// Is the microphone still open?
+    fn microphone_ready(&self) -> bool { false }
+    /// Let the microphone go.
+    fn microphone_close(&mut self) {}
     /// The browser of this computer shows web pages (fw/web.rs, tinydroid.WebEngine): a line that says what is wanted. False: there is none.
     fn web(&mut self, _cmd: &str) -> bool { false }
     /// The next thing it has said: the number of a page, and a message of the DevTools protocol.

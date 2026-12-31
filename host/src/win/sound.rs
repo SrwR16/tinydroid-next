@@ -111,3 +111,13 @@ pub fn state() -> Option<(usize, usize)> { let st = STEP.load(SeqCst); if st == 
 /// This process ends: Windows closes everything, but nothing is to be heard any more.
 #[allow(static_mut_refs)]
 pub fn stop() { unsafe { if let Some(o) = OUT.take() { o.stop(); } } }
+
+/// The microphone is not implemented on Windows yet.
+#[derive(Default)]
+pub struct Mic;
+impl Mic {
+    pub fn open(&mut self, _rate: u32, _channels: u32) -> bool { false }
+    pub fn read(&mut self, _out: &mut [i16]) -> usize { 0 }
+    pub fn ready(&self) -> bool { false }
+    pub fn close(&mut self) {}
+}
