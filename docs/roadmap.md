@@ -2,6 +2,8 @@
 
 What is missing, what is wrong, and what we would like to do next. If you look for something to work on, take anything from here, or an app that does not run. [CONTRIBUTING.md](../CONTRIBUTING.md) says how.
 
+For the TinyDroid-Next additions and the proposed next steps, see [directions.md](directions.md). For the safe update design, see [updater.md](updater.md).
+
 Nothing here has a date.
 
 ## Where help is needed most
