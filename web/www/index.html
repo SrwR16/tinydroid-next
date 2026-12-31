@@ -73,7 +73,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <h2>What does not work here</h2>
     <ul>
       <li>Apps have no network. A web page cannot give them one.</li>
-      <li>There are no web pages inside of apps, no camera and no microphone.</li>
+      <li>There are no web pages inside of apps and no camera or microphone. Apps can use location after the browser's permission prompt.</li>
       <li>Native code of apps (ARM64) and Java code are interpreted, so large apps and games are much slower than in the program for Windows and Linux.</li>
       <li>Only single .apk files can be opened, not .xapk, .apks or .apkm.</li>
       <li>A browser gives memory back only when an app is closed, so the number above is higher than that of the program.</li>
@@ -132,6 +132,15 @@ const event = (e, m) => {
   else if (k === 'full') tell('The storage of the browser is full. The latest data was not saved.');
   else if (k === 'dead') { say('The device has stopped', v.slice(0, 200)); setTimeout(() => ready && send({ t: 'open', what: '' }), 3500); }
 };
+let geoWatch = null;
+const geo = () => {
+  if (geoWatch || !navigator.geolocation) return;
+  geoWatch = navigator.geolocation.watchPosition(
+    p => send({ t: 'geo', lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy || 25 }),
+    e => { if (e.code === 1) geoWatch = -1; else geoWatch = null; logline('location: ' + (e.message || 'unavailable')); },
+    { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 }
+  );
+};
 let ac, heard = 0;
 const listen = () => { if (!ac) { ac = new AudioContext({ sampleRate: 48000 }); send({ t: 'sound' }); } if (ac.state === 'suspended') ac.resume(); };
 const hear = d => {   // 48 kHz, left and right in turn; pieces follow each other without a gap
@@ -157,6 +166,7 @@ w.onmessage = ({ data: d }) => {
   else if (d.ready) { ready = true; window.ready = 1; }
   else if (d.turned) { [SW, SH] = d.turned; $('phone').classList.toggle('lie', SW > SH); }
   else if (d.added) logline('installing ' + d.added);
+  else if (d.needGeo) geo();
   else if (d.wiped) location.reload();
   else if (d.event) event(d.event, d);
 };
@@ -173,7 +183,7 @@ let tapped = { x: 0, y: 0 };   // where one writes in a view that is not a field
 const place = ([l, t, r, b]) => { if (b - t > SH / 7) [l, t, b] = [tapped.x, tapped.y - 20, tapped.y + 20]; const q = screen_.getBoundingClientRect(), s = $('type').style; s.left = q.left + l / SW * q.width + 'px'; s.top = q.top + t / SH * q.height + 'px'; s.bottom = 'auto'; s.height = Math.max(8, (b - t) / SH * q.height) + 'px'; };
 let down = false;
 screen_.onmousedown = e => { if (typing) e.preventDefault(); };
-screen_.onpointerdown = e => { if (!e.isPrimary || e.button) return; if (half) { $('type').blur(); $('type').focus({ preventScroll: true }); } listen(); down = true; tapped = pos(e); screen_.setPointerCapture(e.pointerId); send({ t: 'touch', a: 0, ...pos(e) }); };
+screen_.onpointerdown = e => { if (!e.isPrimary || e.button) return; if (half) { $('type').blur(); $('type').focus({ preventScroll: true }); } listen(); geo(); down = true; tapped = pos(e); screen_.setPointerCapture(e.pointerId); send({ t: 'touch', a: 0, ...pos(e) }); };
 screen_.onpointermove = e => { if (down && e.isPrimary) send({ t: 'touch', a: 2, ...pos(e) }); };
 screen_.onpointerup = e => { if (down && e.isPrimary) { down = false; send({ t: 'touch', a: 1, ...pos(e) }); } };
 screen_.onpointercancel = e => { if (down) { down = false; send({ t: 'touch', a: 3, ...pos(e) }); } };
@@ -222,7 +232,7 @@ $('type').addEventListener('input', e => {   // works for every keyboard: compar
 });
 $('kb').onclick = () => { $('type').value = last = ''; $('type').focus({ preventScroll: true }); };
 const add = f => { if (!f) return; if (!/\.(apk|xapk|apkm)$/i.test(f.name) || /\.(xapk|apkm)$/i.test(f.name)) return tell('Choose a single .apk file. Packages such as .xapk and .apkm do not work here.'); say('Installing ' + f.name.slice(0, 40), ''); send({ t: 'add', file: f }); };
-$('apk').onchange = e => { add(e.target.files[0]); e.target.value = ''; };
+$('apk').onchange = e => { geo(); add(e.target.files[0]); e.target.value = ''; };
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); add(e.dataTransfer.files[0]); });
 $('full').onclick = () => $('phone').requestFullscreen?.().catch(() => tell('Full screen is not allowed here.'));

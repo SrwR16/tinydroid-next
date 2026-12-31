@@ -42,7 +42,7 @@ TinyDroid-Next is experimental. Most open-source apps work, some do not. The har
 | Addition | Platform | What works now | Still open |
 |---|---|---|---|
 | **Microphone** | Linux, Windows | `AudioRecord` through ALSA on Linux and winmm `waveIn` on Windows, PCM 8/16/float, blocking and non-blocking reads, markers, timestamps, `RECORD_AUDIO` prompt and AppOps | Browser, OpenSL ES capture, MediaRecorder audio, multiple capture streams; the Windows path is type-checked but not yet run on a real Windows computer |
-| **Location** | Linux, Windows | `LocationManager` with `gps`, `network`, `passive` and `fused`, permission prompt, last/current/periodic updates, `TINYDROID_LOCATION` and `adb shell location set` | Real GPS or network geolocation, browser geolocation, Geocoder |
+| **Location** | Linux, Windows, Browser | `LocationManager` with `gps`, `network`, `passive` and `fused`, permission prompt, last/current/periodic updates, `TINYDROID_LOCATION` and `adb shell location set`; browser geolocation in the page | Real GPS or network geolocation, Geocoder; browser permission and user-gesture timing |
 | **Camera** | Linux | Camera1 preview into a `Surface` or `SurfaceTexture`, `takePicture` JPEG and shutter callbacks through V4L2, `CAMERA` prompt and AppOps | Camera2, CameraX, preview callbacks, video recording, Windows and browser cameras |
 
 The fork keeps the upstream core intact. The new APIs live at the host boundary and in the Android service layer, so the one-process design and the memory limits still apply.
@@ -56,7 +56,7 @@ The fork keeps the upstream core intact. The new APIs live at the host boundary 
 | `adb`, shell, `am instrument` | Yes | Yes | No |
 | Sound playback | ALSA | winmm | Web Audio |
 | Microphone capture | ALSA, `AudioRecord` | winmm `waveIn` (type-checked, not yet run on Windows) | Not yet |
-| Location | Configurable fix | Configurable fix | Not yet |
+| Location | Configurable fix | Configurable fix | Browser geolocation after permission |
 | Camera | Camera1 preview and JPEG, V4L2 | Not yet | Not yet |
 | WebView pages | Chrome or Chromium | Chrome, Chromium or WebView2 | No |
 | OpenGL ES | Software or graphics card | Software or graphics card | Software |
@@ -121,7 +121,7 @@ Or set and clear it while the device runs:
     adb shell location get
     adb shell location clear
 
-Apps get the normal `gps`, `network`, `passive` and `fused` providers, the location permission question, and last, current and periodic updates. The fix lives in `/data/system/location` when set with the shell command, with the host environment variable as fallback. The browser host has no location service yet.
+Apps get the normal `gps`, `network`, `passive` and `fused` providers, the location permission question, and last, current and periodic updates. The fix lives in `/data/system/location` when set with the shell command, with the host environment variable as fallback. In the browser version, the page uses the browser's `navigator.geolocation` after its own permission prompt; some browsers require a click or tap before they ask.
 
 ### Camera on Linux
 
@@ -188,11 +188,11 @@ The full design is in [docs/architecture.md](docs/architecture.md).
 
 ## What works and what does not
 
-Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264 and H.265, sound, microphone capture on Linux and Windows, configurable location, Linux Camera1 preview and JPEG, files, the clipboard, split APKs, and the network.
+Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264 and H.265, sound, microphone capture on Linux and Windows, configured or browser location, Linux Camera1 preview and JPEG, files, the clipboard, split APKs, and the network.
 
 Upstream Tinydroid tried 368 free apps from F-Droid: 169 do what they are for (152 outright and 17 with limits), 179 start but mostly want an account, a server or a second device before they show more, and 20 do not work. [The upstream list](docs/apps.md)
 
-Not there: Camera2 and CameraX, video recording, sensors, Bluetooth, NFC, USB, telephone, Google Play and everything that needs it, and 32-bit libraries. Microphone capture is on Linux and Windows, not in the browser. Camera capture is Linux Camera1 only. Location uses a configured fix. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
+Not there: Camera2 and CameraX, video recording, sensors, Bluetooth, NFC, USB, telephone, Google Play and everything that needs it, and 32-bit libraries. Microphone capture is on Linux and Windows, not in the browser. Camera capture is Linux Camera1 only. Location uses a configured fix on Linux and Windows, or the browser's geolocation in the page. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
 
 ## One device per computer
 

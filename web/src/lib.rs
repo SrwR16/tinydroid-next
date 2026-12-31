@@ -28,6 +28,8 @@ extern "C" {
     fn js_commit(p: *const u8, n: usize);
     /// These store files are in use, all others can go.
     fn js_keep(p: *const u32, n: usize);
+    /// Write latitude, longitude and accuracy to out. 0 if there is no fix yet.
+    fn js_location(out: *mut f64) -> i32;
 }
 fn log(p: i32, s: &str) { unsafe { js_log(p, s.as_ptr(), s.len()) } }
 
@@ -47,6 +49,13 @@ impl Host for H {
     fn log(&mut self, p: i32, tag: &str, m: &str) { if p >= unsafe { LEVEL } { log(p, &format!("{tag}: {m}")); } }
     fn random(&mut self, b: &mut [u8]) { unsafe { js_random(b.as_mut_ptr(), b.len()) } }
     fn rss_kb(&self) -> (u64, u64) { let u = used() >> 10; (u, u) }
+    fn location(&self) -> Option<(f64, f64, f64)> {
+        let mut v = [0f64; 3];
+        if unsafe { js_location(v.as_mut_ptr()) } == 0 { return None; }
+        let (lat, lon, acc) = (v[0], v[1], v[2]);
+        if !lat.is_finite() || !lon.is_finite() || !acc.is_finite() || !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) || acc <= 0. { return None; }
+        Some((lat, lon, acc))
+    }
 }
 static mut LEVEL: i32 = 4;
 static mut SOUND: bool = false;

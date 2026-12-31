@@ -4,7 +4,7 @@
 'use strict';
 const APK = 100, STORE = 1000;   // sources below 100 are packs, then the user's APKs, then the store
 const src = {}, sync = new FileReaderSync(), dec = new TextDecoder(), enc = new TextEncoder();
-let heard = false, cfg, module, ex = null, mem, ctx, W, H, timer = 0, running = false, next = null, frames = 0, busy = 0, saved = 0, now_ = '';
+let heard = false, cfg, module, ex = null, mem, ctx, W, H, timer = 0, running = false, next = null, frames = 0, busy = 0, saved = 0, now_ = '', geoFix = null, geoAsked = 0;
 const chan = new MessageChannel();
 chan.port1.onmessage = () => loop();
 const post = (m, t) => postMessage(m, t || []);
@@ -119,6 +119,16 @@ const env = {
   js_meta: p => { if (meta && p) bytes(p, meta.length).set(meta); return meta ? meta.length : 0; },
   js_commit: (p, n) => commit(bytes(p, n).slice()),
   js_keep: (p, n) => { const k = new Set(new Uint32Array(mem.buffer, p, n)); for (const i in src) if (+i >= STORE && !k.has(+i)) env.js_store_free(+i); },
+  js_location: p => {
+    if (!geoFix) {
+      const t = performance.now();
+      if (t - geoAsked > 5000) { geoAsked = t; post({ needGeo: 1 }); }
+      return 0;
+    }
+    const d = new DataView(mem.buffer);
+    d.setFloat64(p, geoFix.lat, true); d.setFloat64(p + 8, geoFix.lon, true); d.setFloat64(p + 16, geoFix.acc, true);
+    return 1;
+  },
 };
 
 // ---- running ----
@@ -206,5 +216,9 @@ const on = {
   compose(m) { if (running) { ex.compose(...put(m.s)); loop(); } },
   save() { if (running) save(); },
   sound() { heard = true; if (running) ex.sound(); },
+  geo(m) {
+    const lat = +m.lat, lon = +m.lon, acc = +m.acc;
+    if (Number.isFinite(lat) && Number.isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) geoFix = { lat, lon, acc: Number.isFinite(acc) && acc > 0 ? acc : 25 };
+  },
 };
 onmessage = e => Promise.resolve(on[e.data.t](e.data)).catch(x => post({ event: 'dead ' + (x.stack || x) }));
