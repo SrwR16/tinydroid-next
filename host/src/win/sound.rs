@@ -112,12 +112,176 @@ pub fn state() -> Option<(usize, usize)> { let st = STEP.load(SeqCst); if st == 
 #[allow(static_mut_refs)]
 pub fn stop() { unsafe { if let Some(o) = OUT.take() { o.stop(); } } }
 
-/// The microphone is not implemented on Windows yet.
-#[derive(Default)]
-pub struct Mic;
+// ---- microphone: winmm waveIn ----
+// Four small buffers are always queued. The waveIn callback copies finished samples into a
+// fixed ring and queues the buffer again, so recording continues even when the app reads slowly.
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+const MIC_N: usize = 4;
+const WIM_DATA: u32 = 0x3be;
+const CALLBACK_FUNCTION: u32 = 0x0003_0000;
+type InOpen = unsafe extern "system" fn(*mut H, u32, *const Format, usize, usize, u32) -> u32;
+type InDo = unsafe extern "system" fn(H, *mut Head, u32) -> u32;
+type InEnd = unsafe extern "system" fn(H) -> u32;
+static MIC_LOCK: AtomicBool = AtomicBool::new(false);
+static MIC_CALLBACKS: AtomicUsize = AtomicUsize::new(0);
+fn mic_lock() { while MIC_LOCK.swap(true, SeqCst) { std::hint::spin_loop(); } }
+fn mic_unlock() { MIC_LOCK.store(false, SeqCst); }
+struct MicDev {
+    h: H,
+    mem: usize,
+    ring: *mut i16,
+    cap: usize,
+    head: usize,
+    len: usize,
+    live: bool,
+    add: InDo,
+    unprepare: InDo,
+    stop: InEnd,
+    reset: InEnd,
+    close: InEnd,
+}
+unsafe extern "system" fn mic_proc(_h: H, msg: u32, inst: usize, p1: usize, _p2: usize) {
+    if msg != WIM_DATA || inst == 0 || p1 == 0 { return; }
+    MIC_CALLBACKS.fetch_add(1, SeqCst);
+    let d = &mut *(inst as *mut MicDev);
+    mic_lock();
+    if d.live {
+        let hdr = &mut *(p1 as *mut Head);
+        let n = hdr.rec as usize;
+        if n >= 2 && !hdr.data.is_null() {
+            let src = std::slice::from_raw_parts(hdr.data as *const i16, n / 2);
+            for &s in src {
+                if d.len < d.cap {
+                    let tail = (d.head + d.len) % d.cap;
+                    *d.ring.add(tail) = s;
+                    d.len += 1;
+                } else {
+                    *d.ring.add(d.head) = s;
+                    d.head = (d.head + 1) % d.cap;
+                }
+            }
+        }
+        hdr.rec = 0;
+        hdr.flags &= !1;
+        let _ = (d.add)(d.h, hdr as *mut Head, HEAD);
+    }
+    mic_unlock();
+    MIC_CALLBACKS.fetch_sub(1, SeqCst);
+}
+pub struct Mic {
+    dev: *mut MicDev,
+    rate: u32,
+    ch: u32,
+    again: Option<std::time::Instant>,
+}
+impl Default for Mic {
+    fn default() -> Self { Mic { dev: std::ptr::null_mut(), rate: 0, ch: 0, again: None } }
+}
 impl Mic {
-    pub fn open(&mut self, _rate: u32, _channels: u32) -> bool { false }
-    pub fn read(&mut self, _out: &mut [i16]) -> usize { 0 }
-    pub fn ready(&self) -> bool { false }
-    pub fn close(&mut self) {}
+    pub fn open(&mut self, rate: u32, channels: u32) -> bool {
+        let (rate, channels) = (rate.clamp(4_000, 192_000), channels.clamp(1, 8));
+        if !self.dev.is_null() {
+            if self.rate == rate && self.ch == channels { return true; }
+            self.close();
+        }
+        let now = std::time::Instant::now();
+        if self.again.is_some_and(|a| now < a) { return false; }
+        let f = |n: &std::ffi::CStr| far("winmm.dll", n);
+        let (o_, p_, a_, u_, st_, sp_, r_, c_) = (f(c"waveInOpen"), f(c"waveInPrepareHeader"), f(c"waveInAddBuffer"), f(c"waveInUnprepareHeader"), f(c"waveInStart"), f(c"waveInStop"), f(c"waveInReset"), f(c"waveInClose"));
+        if [o_, p_, a_, u_, st_, sp_, r_, c_].contains(&0) { self.again = Some(now + std::time::Duration::from_secs(5)); return false; }
+        let ch = channels as usize;
+        let frames = (rate as usize / 50).clamp(256, 4096);
+        let buf_bytes = (frames * ch * 2 + 63) & !63;
+        let hdr_area = 2048usize;
+        let data_off = hdr_area;
+        let ring_off = data_off + MIC_N * buf_bytes;
+        let cap = ((rate as usize * ch / 4).clamp(4096, 262_144) + 1) & !1;
+        let total = ring_off + cap * 2;
+        unsafe {
+            let mem = super::page::grab(total);
+            if mem == 0 { self.again = Some(now + std::time::Duration::from_secs(5)); return false; }
+            let ring = (mem + ring_off) as *mut i16;
+            let dev = Box::into_raw(Box::new(MicDev {
+                h: 0, mem, ring, cap, head: 0, len: 0, live: false,
+                add: std::mem::transmute(a_), unprepare: std::mem::transmute(u_),
+                stop: std::mem::transmute(sp_), reset: std::mem::transmute(r_), close: std::mem::transmute(c_),
+            }));
+            let open: InOpen = std::mem::transmute(o_);
+            let prepare: InDo = std::mem::transmute(p_);
+            let start: InEnd = std::mem::transmute(st_);
+            let format = Format { tag: 1, ch: channels as u16, rate, bytes: rate * channels * 2, align: channels as u16 * 2, bits: 16, more: 0 };
+            let mut h: H = 0;
+            let rc = open(&mut h, u32::MAX, &format, mic_proc as *const () as usize, dev as usize, CALLBACK_FUNCTION);
+            if rc != 0 {
+                VirtualFree(mem, 0, 0x8000);
+                drop(Box::from_raw(dev));
+                self.again = Some(now + std::time::Duration::from_secs(5));
+                return false;
+            }
+            let d = &mut *dev;
+            d.h = h;
+            d.live = true;
+            let mut prepared = 0usize;
+            let mut ok = true;
+            for i in 0..MIC_N {
+                let hd = (mem + i * HEAD as usize) as *mut Head;
+                let data = (mem + data_off + i * buf_bytes) as *mut u8;
+                *hd = Head { data, len: buf_bytes as u32, rec: 0, user: 0, flags: 0, loops: 0, next: 0, res: 0 };
+                if prepare(h, hd, HEAD) != 0 { ok = false; break; }
+                prepared += 1;
+                if (d.add)(h, hd, HEAD) != 0 { ok = false; break; }
+            }
+            if !ok || start(h) != 0 {
+                mic_lock(); d.live = false; mic_unlock();
+                let _ = (d.stop)(h);
+                let _ = (d.reset)(h);
+                for i in 0..prepared { (d.unprepare)(h, (mem + i * HEAD as usize) as *mut Head, HEAD); }
+                (d.close)(h);
+                VirtualFree(mem, 0, 0x8000);
+                drop(Box::from_raw(dev));
+                self.again = Some(now + std::time::Duration::from_secs(5));
+                return false;
+            }
+            self.dev = dev;
+            self.rate = rate;
+            self.ch = channels;
+            self.again = None;
+            true
+        }
+    }
+    /// Interleaved 16-bit samples that are there now; 0 if there are none yet.
+    pub fn read(&mut self, out: &mut [i16]) -> usize {
+        if self.dev.is_null() { return 0; }
+        unsafe {
+            let d = &mut *self.dev;
+            mic_lock();
+            let n = out.len().min(d.len);
+            for (i, x) in out.iter_mut().take(n).enumerate() { *x = *d.ring.add((d.head + i) % d.cap); }
+            if n > 0 { d.head = (d.head + n) % d.cap; d.len -= n; }
+            mic_unlock();
+            n
+        }
+    }
+    pub fn ready(&self) -> bool { !self.dev.is_null() }
+    pub fn close(&mut self) {
+        if self.dev.is_null() { return; }
+        let dev = self.dev;
+        self.dev = std::ptr::null_mut();
+        unsafe {
+            let d = &mut *dev;
+            mic_lock();
+            d.live = false;
+            mic_unlock();
+            let h = d.h;
+            let _ = (d.stop)(h);
+            let _ = (d.reset)(h);
+            for i in 0..MIC_N { (d.unprepare)(h, (d.mem + i * HEAD as usize) as *mut Head, HEAD); }
+            (d.close)(h);
+            while MIC_CALLBACKS.load(SeqCst) != 0 { std::hint::spin_loop(); }
+            VirtualFree(d.mem, 0, 0x8000);
+            drop(Box::from_raw(dev));
+        }
+        self.rate = 0;
+        self.ch = 0;
+    }
 }
