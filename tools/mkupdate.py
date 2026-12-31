@@ -8,7 +8,9 @@ exist and before SHA256SUMS is written.
 import argparse
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -40,6 +42,7 @@ def main():
     ap.add_argument("--image-version", default="1", help="image contract needed by this release")
     ap.add_argument("--repo", default=REPO)
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--key", default=os.environ.get("TINYDROID_UPDATE_KEY"), help="Ed25519 private key PEM; signs update.json.sig")
     args = ap.parse_args()
 
     version = args.version.lstrip("v")
@@ -74,6 +77,22 @@ def main():
     }
     out = args.out or args.folder / "update.json"
     out.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    if not args.key:
+        sys.exit("TINYDROID_UPDATE_KEY or --key is required: update manifests must be signed")
+    key = Path(args.key)
+    if not key.is_file():
+        sys.exit(f"signing key not found: {key}")
+    pinned = Path(__file__).resolve().parent.parent / "assets" / "update-key.pub"
+    pub_der = subprocess.check_output(["openssl", "pkey", "-in", str(key), "-pubout", "-outform", "DER"])
+    pub_hex = pub_der[-32:].hex()
+    expected = pinned.read_text().strip()
+    if pub_hex != expected:
+        sys.exit(f"signing key does not match the pinned public key in {pinned}")
+    sig = Path(str(out) + ".sig")
+    subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", str(key), "-in", str(out), "-out", str(sig)], check=True)
+    if sig.stat().st_size != 64:
+        sys.exit(f"unexpected Ed25519 signature size: {sig.stat().st_size}")
+    print(sig)
     print(out)
 
 

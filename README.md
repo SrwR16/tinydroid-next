@@ -164,12 +164,13 @@ What works now on Linux:
     ./tinydroid --apply-update
 
 - Checks `update.json` from the fork's latest GitHub release. Only GitHub HTTPS URLs are accepted.
-- Rejects malformed manifests, wrong tag/version pairs, unsafe asset names and versions older than the running program.
+- Verifies the Ed25519 signature of `update.json` against the public key compiled into the program before reading any manifest field.
+- Rejects unsigned or tampered manifests, malformed manifests, wrong tag/version pairs, unsafe asset names and versions older than the running program.
 - Downloads the program-only asset and verifies its exact size and SHA256. It writes `storage/update/asset.bin` and `storage/update/pending` only after both checks pass.
 - `--apply-update` starts a helper copy of the old program and exits. The helper waits for it to close, verifies the file again, moves the old program to `<program>.previous`, puts the new program in place and starts it with the same arguments. If the new program does not reach its healthy marker, the old program is restored and started again.
 - It never touches `storage/data`, apps, accounts or the image. The new program still repairs its own embedded Java files through `own::mend`.
 
-Still open: signed manifests, manual `--rollback` and Windows networking or apply. Do not run `--apply-update` while the device is open; close it first. The helper is the layer that keeps the folder safe, and the previous program stays beside the new one for recovery.
+Still open: manual `--rollback` and Windows networking or apply. Do not run `--apply-update` while the device is open; close it first. The helper is the layer that keeps the folder safe, and the previous program stays beside the new one for recovery.
 
 ## Under the hood
 

@@ -30,7 +30,9 @@ jobs:
       - run: bash tools/dev/setup.sh -y
       # the key for the statistics (docs/privacy.md); a fork has none, and its packages neither say nor send anything
       - run: bash tools/release.sh out
-        env: { TINYDROID_STATS: "${{ secrets.TINYDROID_STATS }}" }
+        env:
+          TINYDROID_STATS: "${{ secrets.TINYDROID_STATS }}"
+          TINYDROID_UPDATE_KEY_PEM: "${{ secrets.TINYDROID_UPDATE_KEY }}"
       - name: what people get does not start here, because this computer is a virtual one
         run: mkdir try; tar -C try -xf out/tinydroid-$TAG-linux-x86_64.tar.xz; r=0; timeout 60 try/*/tinydroid --serve 0 || r=$?; [ $r = 3 ]
       # so the check on Windows gets the same program with the feature that lets it start on GitHub (host/Cargo.toml), and nobody else does

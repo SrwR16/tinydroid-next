@@ -6,6 +6,8 @@ use std::path::Path;
 
 const REPO: &str = "SrwR16/tinydroid-next";
 const DEFAULT_URL: &str = "https://github.com/SrwR16/tinydroid-next/releases/latest/download/update.json";
+/// The public key that release manifests must be signed with. The private key stays in the release secret.
+const UPDATE_KEY: &str = include_str!("../../assets/update-key.pub");
 const MANIFEST_LIMIT: usize = 1 << 20;
 const ASSET_LIMIT: usize = 128 << 20;
 
@@ -192,10 +194,27 @@ mod http {
     pub fn get(_url: &str, _max: usize) -> Result<Vec<u8>, String> { Err("update checks are not implemented on this platform yet".into()) }
 }
 
+fn hex_bytes<const N: usize>(s: &str) -> Option<[u8; N]> {
+    let s = s.trim();
+    if s.len() != N * 2 { return None; }
+    let mut out = [0u8; N];
+    for i in 0..N { out[i] = u8::from_str_radix(s.get(i * 2..i * 2 + 2)?, 16).ok()?; }
+    Some(out)
+}
+fn verify_signature(public_hex: &str, msg: &[u8], sig: &[u8]) -> bool {
+    let Some(pk) = hex_bytes::<32>(public_hex) else { return false };
+    let Some(sig) = <&[u8; 64]>::try_from(sig).ok() else { return false };
+    crate::ed25519::verify(&pk, msg, sig)
+}
 fn check_file(data: &str, text: &str) { let dir = Path::new(data).join("update"); let _ = std::fs::create_dir_all(&dir); let _ = std::fs::write(dir.join("check.txt"), text); }
 pub fn run(data: &str, download: bool) -> Result<String, String> {
     let url = std::env::var("TINYDROID_UPDATE_URL").unwrap_or_else(|_| DEFAULT_URL.to_string());
     let body = http::get(&url, MANIFEST_LIMIT).map_err(|e| format!("{e}\nThe release page is https://github.com/{REPO}/releases"))?;
+    let sig_url = format!("{url}.sig");
+    let sig = http::get(&sig_url, 128).map_err(|e| format!("update signature is missing or cannot be read: {e}\nThe release page is https://github.com/{REPO}/releases"))?;
+    if !verify_signature(UPDATE_KEY.trim(), &body, &sig) {
+        return Err("update manifest signature is invalid; refusing to use this release".into());
+    }
     let text = String::from_utf8(body).map_err(|_| "update manifest is not UTF-8")?;
     let m = Manifest::parse(&text)?;
     let current = env!("CARGO_PKG_VERSION");
@@ -225,7 +244,7 @@ pub fn run(data: &str, download: bool) -> Result<String, String> {
     { let mut f = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?; f.write_all(&body).map_err(|e| format!("{}: {e}", part.display()))?; f.sync_all().map_err(|e| format!("{}: {e}", part.display()))?; }
     std::fs::rename(&part, &bin).map_err(|e| format!("{}: {e}", bin.display()))?;
     std::fs::write(dir.join("pending"), format!("version={}\ntag={}\nasset={}\nsha256={}\n", m.version, m.tag, asset.name, asset.sha256)).map_err(|e| format!("{}: {e}", dir.join("pending").display()))?;
-    msg.push_str("\nDownloaded and verified to storage/update/asset.bin. Apply support is the next step; nothing has been replaced.\n");
+    msg.push_str("\nDownloaded and verified to storage/update/asset.bin. Run --apply-update after closing TinyDroid-Next to put it in place; nothing has been replaced yet.\n");
     Ok(msg)
 }
 
@@ -442,5 +461,18 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(200));
         let _ = std::fs::remove_dir_all(&base);
         let _ = std::fs::remove_dir_all(&base2);
+    }
+
+    #[test]
+    fn signatures_are_checked() {
+        let pk = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        let sig = {
+            let h = "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b";
+            hex_bytes::<64>(h).unwrap()
+        };
+        assert!(verify_signature(pk, b"", &sig));
+        assert!(!verify_signature(pk, b"x", &sig));
+        assert!(!verify_signature("not a key", b"", &sig));
+        assert!(hex_bytes::<32>(UPDATE_KEY).is_some());
     }
 }

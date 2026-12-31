@@ -32,6 +32,7 @@ mod roam;
 mod serve;
 mod web;
 mod update;
+mod ed25519;
 mod card;
 mod vault; mod tally;
 #[cfg(all(feature = "trace", unix))]

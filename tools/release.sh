@@ -12,5 +12,12 @@ unzip -p "$O/tinydroid-$V.zip" "tinydroid-windows/tinydroid-$V.exe" > "$O/tinydr
 tar -xJf "$O/tinydroid-$V-linux-x86_64.tar.xz" -O tinydroid-linux-x86_64/tinydroid > "$O/tinydroid-$V-linux-x86_64"; chmod +x "$O/tinydroid-$V-linux-x86_64"
 # the packages have these in them, the program alone does not
 cp LICENSE "$O/LICENSE.txt"; cp NOTICE "$O/NOTICE.txt"
-python3 tools/mkupdate.py "$O" "$V" --image-version "${TINYDROID_IMAGE_VERSION:-1}"
+key="${TINYDROID_UPDATE_KEY:-}"
+cleanup=""
+if [ -z "$key" ] && [ -n "${TINYDROID_UPDATE_KEY_PEM:-}" ]; then
+  cleanup=$(mktemp); trap 'rm -f "$cleanup"' EXIT; umask 077
+  printf '%s\n' "$TINYDROID_UPDATE_KEY_PEM" > "$cleanup"; key="$cleanup"
+fi
+[ -n "$key" ] || { echo "TINYDROID_UPDATE_KEY (or TINYDROID_UPDATE_KEY_PEM) with the Ed25519 signing key is required" >&2; exit 1; }
+python3 tools/mkupdate.py "$O" "$V" --key "$key" --image-version "${TINYDROID_IMAGE_VERSION:-1}"
 cd "$O"; sha256sum * > SHA256SUMS; cat SHA256SUMS
