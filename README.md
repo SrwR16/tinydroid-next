@@ -60,6 +60,7 @@ The fork keeps the upstream core intact. The new APIs live at the host boundary 
 | Camera | Camera1 preview and JPEG, V4L2 | Not yet | Camera1 preview and JPEG, `getUserMedia` (compiled, not yet run interactively) |
 | WebView pages | Chrome or Chromium | Chrome, Chromium or WebView2 | No |
 | OpenGL ES | Software or graphics card | Software or graphics card | Software |
+| Safe updater | Signed check, download, apply, rollback | Wired with WinINet and helper, type-checked but not yet run on Windows | Cannot self-update |
 | Network | Yes | Yes | No |
 
 ## Get TinyDroid-Next
@@ -158,7 +159,7 @@ The current manual update is the same contract as upstream Tinydroid: download t
 
 The safe updater is being built in slices. The design is in [docs/updater.md](docs/updater.md).
 
-What works now on Linux:
+What works now on Linux, and is wired for Windows (type-checked, not yet run on a real Windows machine):
 
     ./tinydroid --check-update
     ./tinydroid --download-update
@@ -169,11 +170,11 @@ What works now on Linux:
 - Verifies the Ed25519 signature of `update.json` against the public key compiled into the program before reading any manifest field.
 - Rejects unsigned or tampered manifests, malformed manifests, wrong tag/version pairs, unsafe asset names and versions older than the running program.
 - Downloads the program-only asset and verifies its exact size and SHA256. It writes `storage/update/asset.bin` and `storage/update/pending` only after both checks pass.
-- `--apply-update` starts a helper copy of the old program and exits. The helper waits for it to close, verifies the file again, moves the old program to `<program>.previous`, puts the new program in place and starts it with the same arguments. If the new program does not reach its healthy marker, the old program is restored and started again.
+- `--apply-update` starts a helper copy of the old program (`helper` on Linux, `helper.exe` on Windows) and exits. The helper waits for it to close, verifies the file again, moves the old program to `<program>.previous`, puts the new program in place and starts it with the same arguments. On Windows the exchange uses `MoveFileExW` with retries; on Linux it uses `rename`. If the new program does not reach its healthy marker, the old program is restored and started again.
 - `--rollback` restores `<program>.previous` through the same helper and health check, so a bad update can be undone without touching `storage/data`.
 - It never touches `storage/data`, apps, accounts or the image. The new program still repairs its own embedded Java files through `own::mend`.
 
-Still open: Windows networking and Windows apply. Do not run `--apply-update` or `--rollback` while the device is open; close it first. The helper is the layer that keeps the folder safe, and the previous program stays beside the new one for recovery.
+Still open: running the Windows updater on a real Windows machine, key rotation, and the browser cannot self-update. Do not run `--apply-update` or `--rollback` while the device is open; close it first. The helper is the layer that keeps the folder safe, and the previous program stays beside the new one for recovery.
 
 ## Under the hood
 

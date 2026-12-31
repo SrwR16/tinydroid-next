@@ -85,10 +85,8 @@ impl Fe {
         }
         let mut c = carry * 38;
         while c != 0 {
-            let mut next = 0u128;
             for i in 0..4 { let v = r[i] as u128 + c; r[i] = v as u64; c = v >> 64; }
             c *= 38;
-            let _ = next;
         }
         while ge(&r, &P) { sub_p(&mut r); }
         Fe(r)

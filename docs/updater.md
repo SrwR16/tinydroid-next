@@ -2,7 +2,7 @@
 
 TinyDroid-Next is a fork of [Tinydroid](https://github.com/zhinea/tinydroid). This document designs the updater before any code can replace a running program. The goal is simple: a failed check, download, replacement or first start must leave the device usable and must never touch apps, accounts, settings or the shared storage.
 
-The Linux check, signed manifest, verified download, apply-helper and rollback slice is implemented and documented below. Windows networking and Windows apply are still open.
+The check, signed manifest, verified download, apply-helper and rollback slice is implemented for Linux and wired for Windows. The Windows path is type-checked but has not yet run on a real Windows machine.
 
 ## What exists now
 
@@ -65,7 +65,7 @@ The signing key stays in a GitHub Actions secret. The public key is compiled int
 
 ## What is implemented in this slice
 
-- `host/src/update.rs` fetches a manifest over HTTPS on Linux through `libcurl.so.4` loaded with `dlopen`, with no new crate. Windows and the browser still report that update checks are not implemented.
+- `host/src/update.rs` fetches a manifest over HTTPS on Linux through `libcurl.so.4` loaded with `dlopen`, and on Windows through `wininet.dll` loaded at runtime. Redirects are followed only to GitHub hosts, and responses are capped. The browser cannot update itself.
 - Every manifest must have a detached `update.json.sig` next to it. The program verifies the Ed25519 signature with the public key in `assets/update-key.pub`; `host/src/ed25519.rs` verifies signatures in Rust with no new crate. A missing or invalid signature is rejected before the manifest is parsed.
 - `tools/mkupdate.py --key KEY` signs `update.json`, checks that the signing key matches the pinned public key, and writes the 64-byte signature. `tools/release.sh` requires `TINYDROID_UPDATE_KEY` (a private key path) or `TINYDROID_UPDATE_KEY_PEM` (the private key text from a GitHub secret), and `.github/workflows/release.yml` passes the `TINYDROID_UPDATE_KEY` secret to it.
 - `--check-update` validates the manifest, compares versions and prints the latest version, asset name, size, SHA256 and notes link. It writes only `storage/update/check.txt`.
@@ -73,11 +73,11 @@ The signing key stays in a GitHub Actions secret. The public key is compiled int
 - Manifest fields `version`, `tag`, `notes_url`, `min_version`, `image_version` and per-platform `assets` are parsed strictly. Asset names with paths, unknown platforms, wrong tag/version pairs, non-GitHub URLs and redirects away from GitHub are rejected. `min_version` stops an in-place update and points to the full package instead.
 - `tools/mkupdate.py` builds `update.json` from the program-only release assets. `tools/release.sh` now creates the Linux program-only asset, the Windows program-only asset, `update.json` and `SHA256SUMS`.
 - `TINYDROID_UPDATE_TEST` and `TINYDROID_UPDATE_URL` exist only for local fixture tests of the HTTP and download path. With the test flag, only loopback HTTP URLs are additionally allowed.
-- `--apply-update` on Linux copies the current program to `storage/update/helper`, starts it with the parent process id, and exits. The helper waits for the old process to end, verifies the asset SHA256 again, writes `<program>.next`, flushes it, moves the old program to `<program>.previous`, moves the new program into place and starts it with the same user arguments.
+- `--apply-update` copies the current program to `storage/update/helper` (or `helper.exe` on Windows), starts it with the parent process id, and exits. The helper waits for the old process to end (through `/proc` on Linux or `OpenProcess`/`WaitForSingleObject` on Windows), verifies the asset SHA256 again, writes `<program>.next`, flushes it, moves the old program to `<program>.previous`, moves the new program into place and starts it with the same user arguments. On Windows `MoveFileExW` replaces files atomically with retries for antivirus locks; on Linux `rename` does.
 - Before starting the new program the helper writes `storage/update/boot`. The new program writes `storage/update/healthy` through `update::booted` only after it has repaired the image through `own::mend`, created the machine and opened the app or home screen. If the new program exits or does not become healthy within 20 seconds, the helper restores `<program>.previous`, starts the old program again and writes `storage/update/error.txt`. On success it clears `boot`, `pending` and `asset.bin` and keeps `<program>.previous`.
 - The helper never runs `own::mend` itself and never touches `storage/data`, apps, accounts or the image. Unit tests cover a successful swap and a failing new program that is rolled back.
-- `--rollback` on Linux starts the same helper in rollback mode. It moves the current program to `<program>.rolled-back`, restores `<program>.previous`, starts it with the same arguments and waits for the healthy marker. If the previous program does not start, it puts the current program back and writes `error.txt`. A successful rollback removes `<program>.rolled-back` and keeps the restored program in place.
-- Windows networking, the Windows helper and key rotation are not implemented yet. Key rotation needs a later release that trusts both the old and new public keys.
+- `--rollback` starts the same helper in rollback mode on Linux and Windows. It moves the current program to `<program>.rolled-back`, restores `<program>.previous`, starts it with the same arguments and waits for the healthy marker. If the previous program does not start, it puts the current program back and writes `error.txt`. A successful rollback removes `<program>.rolled-back` and keeps the restored program in place.
+- The Windows updater path is type-checked against `x86_64-pc-windows-gnu`, but the full Windows program and updater have not been built or run on a real Windows machine here. Key rotation is still open and needs a later release that trusts both the old and new public keys.
 
 ## Two implementations of the network boundary
 
@@ -85,7 +85,7 @@ The core does not link a TLS library. The host already has non-blocking sockets 
 
 Two options fit the current code:
 
-1. **Use the operating system HTTP stack.** Windows uses WinHTTP. Linux loads `libcurl` with `dlopen` when it is present. Both handle TLS, redirects and proxies without adding a crate or a large amount of code to the binary. When `libcurl` is missing, the client falls back to opening the release page and showing the asset hash. This keeps the binary small and matches how the host already loads ALSA, EGL and `libasound`.
+1. **Use the operating system HTTP stack.** Windows loads `wininet.dll` at runtime. Linux loads `libcurl` with `dlopen` when it is present. Both handle TLS, redirects and proxies without adding a crate or a large amount of code to the binary. When `libcurl` is missing, the client falls back to opening the release page and showing the asset hash. This keeps the binary small and matches how the host already loads ALSA, EGL and `libasound`.
 2. **Add a small TLS client crate.** This is more predictable on Linux and gives one code path on both systems. It adds binary size and a new dependency, which this project avoids unless the first option proves unreliable.
 
 The first option is the recommendation. The updater boundary must reject:
@@ -182,4 +182,4 @@ Each unit is verifiable before the next one is built.
 - The signing key owner and rotation process. The current key is in `assets/update-key.pub`; the private key has to be kept in the GitHub `TINYDROID_UPDATE_KEY` secret and never committed. A rotated key needs an overlap release that trusts both keys.
 - Whether a periodic check is opt-in only, and where its setting lives.
 - Whether full-image updates are ever supported in place, or whether `image_version` always requires a full package migration.
-- The Windows helper and Windows HTTPS path (`WinHTTP` was chosen in the design).
+- Running the Windows helper and WinINet path on a real Windows machine.

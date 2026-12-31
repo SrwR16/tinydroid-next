@@ -17,7 +17,7 @@ This review maps what the fork inherited from [Tinydroid](https://github.com/zhi
 | Permissions and AppOps | `java/tinydroid/Ask.java`, `Pm.java`, `Ops.java` | Extended for microphone, camera and location | Privacy indicators, access history, per-source picker |
 | adb, shell and developer tools | `core/src/adb/`, `java/tinydroid/Adb.java` | Inherited, plus `location` command | More diagnostics, device profiles |
 | WebView | `java/tinydroid/WebEngine.java`, `host/src/web.rs`, `host/src/win/web.rs` | Inherited | Browser capture and geolocation bridge |
-| Release packaging | `tools/dist*.sh`, `tools/release.sh`, `.github/workflows/release.yml`, `host/src/own.rs`, `host/src/update.rs`, `host/src/ed25519.rs` | Inherited, plus Linux signed check, download, apply and rollback | Windows updater networking and helper |
+| Release packaging | `tools/dist*.sh`, `tools/release.sh`, `.github/workflows/release.yml`, `host/src/own.rs`, `host/src/update.rs`, `host/src/ed25519.rs` | Inherited, plus signed check, download, apply and rollback on Linux and wired for Windows | Windows runtime verification and key rotation |
 | Browser runtime | `web/src/`, `web/www/`, `tools/web.sh` | Inherited, plus browser geolocation, microphone and camera | Interactive browser verification and browser-specific gaps |
 
 ## What the fork changed
@@ -31,7 +31,7 @@ The fork keeps the one-process design, the host boundary and the upstream limits
 
 ## Recommended order
 
-1. **Safe updater and release manifest.** Design is in [updater.md](updater.md). Linux check, signed manifest, verified download, apply helper, automatic rollback and manual `--rollback` now work. Next are Windows networking and the Windows helper.
+1. **Safe updater and release manifest.** Design is in [updater.md](updater.md). Signed check, verified download, apply helper, automatic rollback and manual `--rollback` now work on Linux and are wired for Windows with WinINet and `MoveFileExW`; the Windows path still needs a real Windows run.
 2. **Hardware verification harness.** Add suite tests that skip cleanly on a computer without hardware, plus deterministic fake backends for CI. A fake ALSA capture, a V4L2 loopback or file-backed camera, and a fixed location let tests exercise permission, format and callback behavior without a physical device.
 3. **Camera2 and recording.** CameraX and many current camera apps expect Camera2. A Camera2 service that reuses the Camera1 frame source is the next compatibility layer. After that, MediaRecorder audio and video can reuse the existing media muxer and codecs; video encoders are still missing.
 4. **Windows and browser capture.** Windows microphone capture now uses winmm `waveIn` and the browser uses `getUserMedia`; both still need interactive verification on their real targets. The browser camera bridge is now wired; remaining capture work is Media Foundation or DirectShow camera capture on Windows and interactive verification in a browser. The core already asks the host for capture and location.

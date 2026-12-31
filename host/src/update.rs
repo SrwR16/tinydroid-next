@@ -189,7 +189,91 @@ mod http {
         }
     }
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+mod http {
+    use super::*;
+    use std::ffi::{c_char, c_void, CStr, CString};
+    type H = isize;
+    type Open = unsafe extern "system" fn(*const c_char, u32, *const c_char, *const c_char, u32) -> H;
+    type OpenUrl = unsafe extern "system" fn(H, *const c_char, *const c_char, u32, u32, usize) -> H;
+    type Read = unsafe extern "system" fn(H, *mut u8, u32, *mut u32) -> i32;
+    type Close = unsafe extern "system" fn(H) -> i32;
+    type Query = unsafe extern "system" fn(H, u32, *mut c_void, *mut u32, *mut u32) -> i32;
+    struct F { open: Open, open_url: OpenUrl, read: Read, close: Close, query: Query }
+    fn load() -> Option<F> {
+        let f = |n: &CStr| crate::os::api::far("wininet.dll", n);
+        let (o, u, r, c, q) = (f(c"InternetOpenA"), f(c"InternetOpenUrlA"), f(c"InternetReadFile"), f(c"InternetCloseHandle"), f(c"HttpQueryInfoA"));
+        if [o, u, r, c, q].contains(&0) { return None; }
+        unsafe { Some(F { open: std::mem::transmute(o), open_url: std::mem::transmute(u), read: std::mem::transmute(r), close: std::mem::transmute(c), query: std::mem::transmute(q) }) }
+    }
+    fn resolve(base: &str, loc: &str) -> String {
+        if loc.starts_with("https://") || loc.starts_with("http://") { return loc.to_string(); }
+        let Some((scheme, rest)) = base.split_once("://") else { return loc.to_string(); };
+        let auth = rest.split('/').next().unwrap_or("");
+        if loc.starts_with("//") { format!("{scheme}:{loc}") }
+        else if loc.starts_with('/') { format!("{scheme}://{auth}{loc}") }
+        else { format!("{}/{}", base.rsplit_once('/').map_or(base, |x| x.0), loc) }
+    }
+    unsafe fn fetch(f: &F, session: H, url: &str, max: usize) -> Result<Vec<u8>, String> {
+        let mut cur = url.to_string();
+        for _ in 0..6 {
+            let c = CString::new(cur.clone()).map_err(|_| "URL has a null byte")?;
+            let mut flags = 0x8000_0000u32 | 0x0400_0000 | 0x0200_0000 | 0x0000_0200; // reload, no cache write, no auto redirect, no UI
+            if cur.starts_with("https://") { flags |= 0x0080_0000; }
+            let h = (f.open_url)(session, c.as_ptr(), std::ptr::null(), 0, flags, 0);
+            if h == 0 { return Err(format!("update request failed for {}", host_of(&cur).unwrap_or_default())); }
+            let mut status = 0u32;
+            let mut len = 4u32;
+            let mut idx = 0u32;
+            if (f.query)(h, 19 | 0x2000_0000, &mut status as *mut u32 as *mut c_void, &mut len, &mut idx) == 0 {
+                (f.close)(h);
+                return Err("update server sent no HTTP status".into());
+            }
+            if [301, 302, 303, 307, 308].contains(&status) {
+                let mut buf = [0u8; 2048];
+                let mut blen = buf.len() as u32;
+                let mut i = 0u32;
+                let q = (f.query)(h, 33, buf.as_mut_ptr() as *mut c_void, &mut blen, &mut i);
+                (f.close)(h);
+                if q == 0 { return Err("update server redirected without a location".into()); }
+                let loc = String::from_utf8_lossy(&buf[..blen as usize]).trim_matches('\0').trim().to_string();
+                let next = resolve(&cur, &loc);
+                if !allowed_url(&next) { return Err(format!("update redirect left the allowed hosts: {}", host_of(&next).unwrap_or_default())); }
+                cur = next;
+                continue;
+            }
+            if status != 200 { (f.close)(h); return Err(format!("update server answered HTTP {status}")); }
+            let mut out = Vec::new();
+            let mut chunk = [0u8; 8192];
+            let mut got = 0u32;
+            loop {
+                if (f.read)(h, chunk.as_mut_ptr(), chunk.len() as u32, &mut got) == 0 {
+                    (f.close)(h);
+                    return Err("update download failed".into());
+                }
+                if got == 0 { break; }
+                if out.len() + got as usize > max { (f.close)(h); return Err("update response is too large".into()); }
+                out.extend_from_slice(&chunk[..got as usize]);
+            }
+            (f.close)(h);
+            return Ok(out);
+        }
+        Err("too many update redirects".into())
+    }
+    pub fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
+        if !allowed_url(url) { return Err(format!("update URL is not allowed: {url}")); }
+        let f = load().ok_or("wininet.dll is not available for update checks")?;
+        let agent = CString::new(format!("TinyDroid-Next/{}", env!("CARGO_PKG_VERSION"))).unwrap();
+        unsafe {
+            let session = (f.open)(agent.as_ptr(), 0, std::ptr::null(), std::ptr::null(), 0);
+            if session == 0 { return Err("cannot start WinINet for update checks".into()); }
+            let r = fetch(&f, session, url, max);
+            (f.close)(session);
+            r
+        }
+    }
+}
+#[cfg(not(any(target_os = "linux", windows)))]
 mod http {
     pub fn get(_url: &str, _max: usize) -> Result<Vec<u8>, String> { Err("update checks are not implemented on this platform yet".into()) }
 }
@@ -242,7 +326,7 @@ pub fn run(data: &str, download: bool) -> Result<String, String> {
     let got = sha256_hex(&body);
     if got != asset.sha256 { return Err(format!("asset hash mismatch: got {got}, expected {}", asset.sha256)); }
     { let mut f = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?; f.write_all(&body).map_err(|e| format!("{}: {e}", part.display()))?; f.sync_all().map_err(|e| format!("{}: {e}", part.display()))?; }
-    std::fs::rename(&part, &bin).map_err(|e| format!("{}: {e}", bin.display()))?;
+    put_file(&part, &bin)?;
     std::fs::write(dir.join("pending"), format!("version={}\ntag={}\nasset={}\nsha256={}\n", m.version, m.tag, asset.name, asset.sha256)).map_err(|e| format!("{}: {e}", dir.join("pending").display()))?;
     msg.push_str("\nDownloaded and verified to storage/update/asset.bin. Run --apply-update after closing TinyDroid-Next to put it in place; nothing has been replaced yet.\n");
     Ok(msg)
@@ -265,6 +349,47 @@ fn fail(dir: &Path, msg: impl AsRef<str>) -> i32 {
     1
 }
 
+fn helper_name() -> &'static str { if cfg!(windows) { "helper.exe" } else { "helper" } }
+#[cfg(unix)]
+fn set_executable(p: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("cannot mark {} executable: {e}", p.display()))
+}
+#[cfg(not(unix))]
+fn set_executable(_p: &Path) -> Result<(), String> { Ok(()) }
+#[cfg(not(windows))]
+fn put_file(from: &Path, to: &Path) -> Result<(), String> { std::fs::rename(from, to).map_err(|e| format!("{} -> {}: {e}", from.display(), to.display())) }
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" { fn MoveFileExW(a: *const u16, b: *const u16, f: u32) -> i32; }
+#[cfg(windows)]
+fn put_file(from: &Path, to: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    let a: Vec<u16> = from.as_os_str().encode_wide().chain([0]).collect();
+    let b: Vec<u16> = to.as_os_str().encode_wide().chain([0]).collect();
+    let mut last = String::new();
+    for i in 0..50 {
+        if unsafe { MoveFileExW(a.as_ptr(), b.as_ptr(), 1 | 8) } != 0 { return Ok(()); }
+        last = std::io::Error::last_os_error().to_string();
+        if i < 49 { std::thread::sleep(std::time::Duration::from_millis(100)); }
+    }
+    Err(format!("{} -> {}: {last}", from.display(), to.display()))
+}
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" { fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize; fn WaitForSingleObject(h: isize, ms: u32) -> u32; fn CloseHandle(h: isize) -> i32; }
+#[cfg(windows)]
+fn wait_parent(pid: u32, _dir: &Path) -> Result<(), String> {
+    if pid == 0 { return Ok(()); }
+    unsafe {
+        let h = OpenProcess(0x0010_0000, 0, pid);
+        if h == 0 { return Ok(()); }
+        let r = WaitForSingleObject(h, 30_000);
+        CloseHandle(h);
+        if r == 0 { Ok(()) } else { Err(format!("the running program (process {pid}) did not close")) }
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn parent_alive(pid: u32) -> bool {
     let s = match std::fs::read_to_string(format!("/proc/{pid}/stat")) { Ok(s) => s, Err(_) => return false };
@@ -284,7 +409,7 @@ fn wait_parent(pid: u32, _dir: &Path) -> Result<(), String> {
 /// Swap in the verified program after the old process has gone. This runs in a
 /// copy of the old program kept in storage/update/helper, so it can restore the
 /// old program if the new one does not reach the healthy marker.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn apply_helper(args: &[String]) -> i32 {
     // --apply-helper <pid> <data> <target> <sha256> -- <launch args...>
     let (pid, data, target, sha) = match (args.get(1), args.get(2), args.get(3), args.get(4)) {
@@ -305,14 +430,13 @@ pub fn apply_helper(args: &[String]) -> i32 {
     let next = std::path::PathBuf::from(format!("{target}.next"));
     let prev = std::path::PathBuf::from(format!("{target}.previous"));
     if let Err(e) = std::fs::copy(&asset, &next) { return fail(format!("cannot write {}: {e}", next.display())); }
-    use std::os::unix::fs::PermissionsExt;
-    if let Err(e) = std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o755)) { let _ = std::fs::remove_file(&next); return fail(format!("cannot mark the new program executable: {e}")); }
+    if let Err(e) = set_executable(&next) { let _ = std::fs::remove_file(&next); return fail(e); }
     if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&next) { let _ = f.sync_all(); }
     let _ = std::fs::remove_file(&healthy);
     if let Err(e) = std::fs::write(&boot, format!("sha256={sha}\n")) { let _ = std::fs::remove_file(&next); return fail(format!("cannot write boot marker: {e}")); }
-    if let Err(e) = std::fs::rename(target, &prev) { let _ = std::fs::remove_file(&next); let _ = std::fs::remove_file(&boot); return fail(format!("cannot move the current program aside: {e}")); }
-    if let Err(e) = std::fs::rename(&next, target) {
-        let _ = std::fs::rename(&prev, target);
+    if let Err(e) = put_file(Path::new(target), &prev) { let _ = std::fs::remove_file(&next); let _ = std::fs::remove_file(&boot); return fail(format!("cannot move the current program aside: {e}")); }
+    if let Err(e) = put_file(&next, Path::new(target)) {
+        let _ = put_file(&prev, Path::new(target));
         let _ = std::fs::remove_file(&next);
         let _ = std::fs::remove_file(&boot);
         return fail(format!("cannot put the new program in place: {e}"));
@@ -320,7 +444,7 @@ pub fn apply_helper(args: &[String]) -> i32 {
     let mut child = match std::process::Command::new(target).args(&launch).spawn() {
         Ok(c) => c,
         Err(e) => {
-            let _ = std::fs::rename(&prev, target);
+            let _ = put_file(&prev, Path::new(target));
             let _ = std::fs::remove_file(&boot);
             return fail(format!("cannot start the new program: {e}"));
         }
@@ -341,7 +465,7 @@ pub fn apply_helper(args: &[String]) -> i32 {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let _ = std::fs::remove_file(dir.join("helper"));
+    let _ = std::fs::remove_file(dir.join(helper_name()));
     if started {
         let _ = std::fs::remove_file(&boot);
         let _ = std::fs::remove_file(&pending);
@@ -350,7 +474,7 @@ pub fn apply_helper(args: &[String]) -> i32 {
     }
     let _ = std::fs::remove_file(&healthy);
     let _ = std::fs::remove_file(&boot);
-    if let Err(e) = std::fs::rename(&prev, target) {
+    if let Err(e) = put_file(&prev, Path::new(target)) {
         return fail(format!("the new program did not start, and the old program could not be restored: {e}"));
     }
     let _ = std::process::Command::new(target).args(&launch).spawn();
@@ -359,7 +483,7 @@ pub fn apply_helper(args: &[String]) -> i32 {
 
 /// Put <program>.previous back after the current process exits. Used when a
 /// new version starts but behaves badly in ways the health marker cannot see.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn rollback_helper(args: &[String]) -> i32 {
     // --rollback-helper <pid> <data> <target> -- <launch args...>
     let (pid, data, target) = match (args.get(1), args.get(2), args.get(3)) {
@@ -379,17 +503,17 @@ pub fn rollback_helper(args: &[String]) -> i32 {
     let _ = std::fs::remove_file(&healthy);
     if let Err(e) = std::fs::write(&boot, "rollback\n") { return fail(format!("cannot write boot marker: {e}")); }
     let _ = std::fs::remove_file(&aside);
-    if let Err(e) = std::fs::rename(target, &aside) { let _ = std::fs::remove_file(&boot); return fail(format!("cannot move the current program aside: {e}")); }
-    if let Err(e) = std::fs::rename(&prev, target) {
-        let _ = std::fs::rename(&aside, target);
+    if let Err(e) = put_file(Path::new(target), &aside) { let _ = std::fs::remove_file(&boot); return fail(format!("cannot move the current program aside: {e}")); }
+    if let Err(e) = put_file(&prev, Path::new(target)) {
+        let _ = put_file(&aside, Path::new(target));
         let _ = std::fs::remove_file(&boot);
         return fail(format!("cannot restore the previous program: {e}"));
     }
     let mut child = match std::process::Command::new(target).args(&launch).spawn() {
         Ok(c) => c,
         Err(e) => {
-            let _ = std::fs::rename(target, &prev);
-            let _ = std::fs::rename(&aside, target);
+            let _ = put_file(Path::new(target), &prev);
+            let _ = put_file(&aside, Path::new(target));
             let _ = std::fs::remove_file(&boot);
             return fail(format!("cannot start the previous program: {e}"));
         }
@@ -410,7 +534,7 @@ pub fn rollback_helper(args: &[String]) -> i32 {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let _ = std::fs::remove_file(dir.join("helper"));
+    let _ = std::fs::remove_file(dir.join(helper_name()));
     if started {
         let _ = std::fs::remove_file(&boot);
         let _ = std::fs::remove_file(&aside);
@@ -418,27 +542,14 @@ pub fn rollback_helper(args: &[String]) -> i32 {
     }
     let _ = std::fs::remove_file(&healthy);
     let _ = std::fs::remove_file(&boot);
-    let _ = std::fs::remove_file(target);
-    if let Err(e) = std::fs::rename(&aside, target) {
+    if let Err(e) = put_file(&aside, Path::new(target)) {
         return fail(format!("the previous program did not start, and the current program could not be restored: {e}"));
     }
     fail("the previous program did not start; the current program was restored".into())
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn rollback_helper(_args: &[String]) -> i32 {
-    eprintln!("update: rollback is not implemented on this platform yet");
-    1
-}
-
-#[cfg(not(target_os = "linux"))]
-pub fn apply_helper(_args: &[String]) -> i32 {
-    eprintln!("update: applying updates is not implemented on this platform yet");
-    1
-}
-
 /// Start the helper that replaces this program after this process exits.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn apply(data: &str) -> Result<String, String> {
     let dir = Path::new(data).join("update");
     let pending = dir.join("pending");
@@ -451,15 +562,12 @@ pub fn apply(data: &str) -> Result<String, String> {
     let target = std::env::current_exe().map_err(|e| format!("cannot find the current program: {e}"))?;
     if !target.is_file() { return Err(format!("current program {} is not a file", target.display())); }
     let data_abs = std::path::absolute(data).map_err(|e| format!("{data}: {e}"))?;
-    let helper = dir.join("helper");
+    let helper = dir.join(helper_name());
     let part = dir.join("helper.part");
     std::fs::copy(&target, &part).map_err(|e| format!("cannot copy the helper: {e}"))?;
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("cannot mark the helper executable: {e}"))?;
-    }
-    std::fs::rename(&part, &helper).map_err(|e| format!("cannot place the helper: {e}"))?;
-    let mut launch = std::env::args().skip(1).filter(|a| !matches!(a.as_str(), "--apply-update" | "--download-update" | "--check-update")).collect::<Vec<_>>();
+    set_executable(&part)?;
+    put_file(&part, &helper).map_err(|e| format!("cannot place the helper: {e}"))?;
+    let launch = std::env::args().skip(1).filter(|a| !matches!(a.as_str(), "--apply-update" | "--download-update" | "--check-update")).collect::<Vec<_>>();
     let mut cmd = std::process::Command::new(&helper);
     cmd.arg("--apply-helper").arg(std::process::id().to_string()).arg(&data_abs).arg(&target).arg(&sha).arg("--").args(&launch);
     cmd.spawn().map_err(|e| format!("cannot start the update helper: {e}"))?;
@@ -468,7 +576,7 @@ pub fn apply(data: &str) -> Result<String, String> {
 }
 
 /// Start the helper that restores <program>.previous after this process exits.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn rollback(data: &str) -> Result<String, String> {
     let target = std::env::current_exe().map_err(|e| format!("cannot find the current program: {e}"))?;
     let prev = std::path::PathBuf::from(format!("{}.previous", target.display()));
@@ -476,14 +584,11 @@ pub fn rollback(data: &str) -> Result<String, String> {
     let dir = Path::new(data).join("update");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let data_abs = std::path::absolute(data).map_err(|e| format!("{data}: {e}"))?;
-    let helper = dir.join("helper");
+    let helper = dir.join(helper_name());
     let part = dir.join("helper.part");
     std::fs::copy(&target, &part).map_err(|e| format!("cannot copy the helper: {e}"))?;
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("cannot mark the helper executable: {e}"))?;
-    }
-    std::fs::rename(&part, &helper).map_err(|e| format!("cannot place the helper: {e}"))?;
+    set_executable(&part)?;
+    put_file(&part, &helper).map_err(|e| format!("cannot place the helper: {e}"))?;
     let launch = std::env::args().skip(1).filter(|a| !matches!(a.as_str(), "--rollback" | "--apply-update" | "--download-update" | "--check-update")).collect::<Vec<_>>();
     let mut cmd = std::process::Command::new(&helper);
     cmd.arg("--rollback-helper").arg(std::process::id().to_string()).arg(&data_abs).arg(&target).arg("--").args(&launch);
@@ -491,12 +596,6 @@ pub fn rollback(data: &str) -> Result<String, String> {
     let _ = std::fs::remove_file(dir.join("error.txt"));
     Ok(format!("Rollback helper started for {}. Close TinyDroid-Next now if it is open. It restores {} and starts it again.", target.display(), prev.display()))
 }
-
-#[cfg(not(target_os = "linux"))]
-pub fn rollback(_data: &str) -> Result<String, String> { Err("rollback is not implemented on this platform yet".into()) }
-
-#[cfg(not(target_os = "linux"))]
-pub fn apply(_data: &str) -> Result<String, String> { Err("applying updates is not implemented on this platform yet".into()) }
 
 #[cfg(test)]
 mod tests {
