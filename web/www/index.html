@@ -73,7 +73,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <h2>What does not work here</h2>
     <ul>
       <li>Apps have no network. A web page cannot give them one.</li>
-      <li>There are no web pages inside of apps and no camera. Microphone and location need the browser's permission prompt.</li>
+      <li>There are no web pages inside of apps. Camera, microphone and location need the browser's permission prompt, and camera capture is unsupported in some browsers.</li>
       <li>Native code of apps (ARM64) and Java code are interpreted, so large apps and games are much slower than in the program for Windows and Linux.</li>
       <li>Only single .apk files can be opened, not .xapk, .apks or .apkm.</li>
       <li>A browser gives memory back only when an app is closed, so the number above is higher than that of the program.</li>
@@ -131,6 +131,60 @@ const event = (e, m) => {
   else if (k === 'crash') { tell(`The app has stopped: ${esc(v.split('\n')[0].slice(0, 160))}`); }
   else if (k === 'full') tell('The storage of the browser is full. The latest data was not saved.');
   else if (k === 'dead') { say('The device has stopped', v.slice(0, 200)); setTimeout(() => ready && send({ t: 'open', what: '' }), 3500); }
+};
+let camWanted = false, camStream = null, camVideo = null, camCanvas = null, camCtx = null, camRaf = 0, camStarting = false, camW = 0, camH = 0;
+const camStop = () => {
+  if (camRaf) { cancelAnimationFrame(camRaf); camRaf = 0; }
+  if (camVideo) { camVideo.srcObject = null; camVideo = null; }
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  camCanvas = null; camCtx = null; camWanted = false; camStarting = false;
+};
+const camStart = async (w, h) => {
+  if (camStarting) return;
+  if (camStream && camW === w && camH === h) { send({ t: 'camReady' }); return; }
+  camStop();
+  if (!navigator.mediaDevices?.getUserMedia) { send({ t: 'camError' }); return; }
+  camStarting = true; camWanted = true; camW = w; camH = h;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: w }, height: { ideal: h } } });
+    camStream = stream;
+    const video = document.createElement('video');
+    video.muted = true; video.playsInline = true; video.autoplay = true; video.srcObject = stream;
+    await video.play();
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const cx = canvas.getContext('2d', { willReadFrequently: true });
+    camVideo = video; camCanvas = canvas; camCtx = cx;
+    camWanted = false; camStarting = false;
+    send({ t: 'camReady' });
+    let last = 0;
+    const frame = ts => {
+      if (!camStream) return;
+      camRaf = requestAnimationFrame(frame);
+      if (ts - last < 66) return;
+      last = ts;
+      cx.drawImage(video, 0, 0, w, h);
+      const px = cx.getImageData(0, 0, w, h).data, n = w * h, y = new Uint8Array(n * 3 / 2);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const k = (j * w + i) * 4;
+        y[j * w + i] = (0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]) | 0;
+      }
+      for (let j = 0; j < h; j += 2) for (let i = 0; i < w; i += 2) {
+        const k = (j * w + i) * 4, r = px[k], g = px[k + 1], b = px[k + 2], c = n + (j / 2) * w + i;
+        y[c] = (0.5 * r - 0.418688 * g - 0.081312 * b + 128) | 0;
+        y[c + 1] = (-0.168736 * r - 0.331264 * g + 0.5 * b + 128) | 0;
+      }
+      send({ t: 'camFrame', w, h, data: y }, [y.buffer]);
+    };
+    camRaf = requestAnimationFrame(frame);
+  } catch (e) {
+    camStartFail(e);
+  }
+};
+const camStartFail = e => {
+  camStop();
+  send({ t: 'camError', msg: String(e && e.message || e) });
+  tell('The camera is not available: ' + esc(String(e && e.message || e).slice(0, 120)));
 };
 let micWanted = false, micStream = null, micNode = null, micCtx = null, micStarting = false;
 const micStart = async () => {
@@ -202,14 +256,16 @@ w.onmessage = ({ data: d }) => {
   else if (d.needGeo) geo();
   else if (d.needMic) { micWanted = true; micStart(); }
   else if (d.micClose) micStop();
-  else if (d.wiped) { micStop(); location.reload(); }
+  else if (d.needCam) camStart(d.w || 640, d.h || 480);
+  else if (d.camClose) camStop();
+  else if (d.wiped) { micStop(); camStop(); location.reload(); }
   else if (d.event) event(d.event, d);
 };
 w.onerror = e => say('This browser cannot run it', e.message || '');
 fetch('packs.json').then(r => r.ok ? r.json() : Promise.reject('packs.json is missing. tools/web.sh makes it.')).then(p => {
   names = p.apps;
   const u = f => new URL(f, location.href).href;
-  send({ t: 'init', canvas: off, dpi: 320, wasm: u('tinydroid.wasm'), packs: p.packs.map(x => ({ url: u(x.file), size: x.size })), apps: p.apps, forget: /forget/.test(location.search), level: +(/level=(\d)/.exec(location.search) || [0, 4])[1], trace: +(/trace=(\d+)/.exec(location.search) || [0, 0])[1] }, [off]);
+  send({ t: 'init', canvas: off, dpi: 320, wasm: u('tinydroid.wasm'), packs: p.packs.map(x => ({ url: u(x.file), size: x.size })), apps: p.apps, cap: { camera: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) }, forget: /forget/.test(location.search), level: +(/level=(\d)/.exec(location.search) || [0, 4])[1], trace: +(/trace=(\d+)/.exec(location.search) || [0, 0])[1] }, [off]);
 }).catch(e => say('The files of the system could not be loaded', String(e)));
 
 // ---- fingers, keys, files ----
@@ -218,7 +274,7 @@ let tapped = { x: 0, y: 0 };   // where one writes in a view that is not a field
 const place = ([l, t, r, b]) => { if (b - t > SH / 7) [l, t, b] = [tapped.x, tapped.y - 20, tapped.y + 20]; const q = screen_.getBoundingClientRect(), s = $('type').style; s.left = q.left + l / SW * q.width + 'px'; s.top = q.top + t / SH * q.height + 'px'; s.bottom = 'auto'; s.height = Math.max(8, (b - t) / SH * q.height) + 'px'; };
 let down = false;
 screen_.onmousedown = e => { if (typing) e.preventDefault(); };
-screen_.onpointerdown = e => { if (!e.isPrimary || e.button) return; if (half) { $('type').blur(); $('type').focus({ preventScroll: true }); } listen(); geo(); if (micWanted) micStart(); down = true; tapped = pos(e); screen_.setPointerCapture(e.pointerId); send({ t: 'touch', a: 0, ...pos(e) }); };
+screen_.onpointerdown = e => { if (!e.isPrimary || e.button) return; if (half) { $('type').blur(); $('type').focus({ preventScroll: true }); } listen(); geo(); if (micWanted) micStart(); if (camWanted) camStart(camW || 640, camH || 480); down = true; tapped = pos(e); screen_.setPointerCapture(e.pointerId); send({ t: 'touch', a: 0, ...pos(e) }); };
 screen_.onpointermove = e => { if (down && e.isPrimary) send({ t: 'touch', a: 2, ...pos(e) }); };
 screen_.onpointerup = e => { if (down && e.isPrimary) { down = false; send({ t: 'touch', a: 1, ...pos(e) }); } };
 screen_.onpointercancel = e => { if (down) { down = false; send({ t: 'touch', a: 3, ...pos(e) }); } };

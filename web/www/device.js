@@ -6,6 +6,7 @@ const APK = 100, STORE = 1000;   // sources below 100 are packs, then the user's
 const src = {}, sync = new FileReaderSync(), dec = new TextDecoder(), enc = new TextEncoder();
 let heard = false, cfg, module, ex = null, mem, ctx, W, H, timer = 0, running = false, next = null, frames = 0, busy = 0, saved = 0, now_ = '', geoFix = null, geoAsked = 0;
 let micBuf = new Int16Array(96000), micHead = 0, micLen = 0, micPhase = 0, micRate = 48000, micCh = 1, micInRate = 48000, micState = 0;
+let camCap = false, camState = 0, camW = 0, camH = 0, camFrame = null;
 const chan = new MessageChannel();
 chan.port1.onmessage = () => loop();
 const post = (m, t) => postMessage(m, t || []);
@@ -137,6 +138,22 @@ const env = {
   },
   js_mic_ready: () => micState === 1 || micState === 2 ? 1 : 0,
   js_mic_close: () => { if (micState !== 0) { micState = 0; micHead = 0; micLen = 0; micPhase = 0; post({ micClose: 1 }); } },
+  js_camera_count: () => camCap ? 1 : 0,
+  js_camera_open: (w, h) => {
+    camW = (Math.max(16, Math.min(4096, w | 0))) & ~1; camH = (Math.max(16, Math.min(4096, h | 0))) & ~1;
+    if (camState !== 2) { camState = 1; camFrame = null; post({ needCam: 1, w: camW, h: camH }); }
+    else if (!camFrame || camFrame.length !== camW * camH * 3 / 2) post({ needCam: 1, w: camW, h: camH });
+    else post({ needCam: 1, w: camW, h: camH });
+    return 1;
+  },
+  js_camera_width: () => camW,
+  js_camera_height: () => camH,
+  js_camera_read: (p, n) => {
+    if (camState !== 2 || !camFrame || camFrame.length !== n) return 0;
+    bytes(p, n).set(camFrame);
+    return n;
+  },
+  js_camera_close: () => { if (camState !== 0) { camState = 0; camFrame = null; post({ camClose: 1 }); } },
   js_mic_read: (p, n) => {
     if (micState !== 2 || micLen === 0 || micCh < 1 || micRate < 1) return 0;
     const out = new Int16Array(mem.buffer, p, n);
@@ -184,6 +201,7 @@ function loop() {
 function stop() {
   running = false; clearTimeout(timer); ex = null; mem = null; next = null;
   if (micState !== 0) { micState = 0; micHead = 0; micLen = 0; micPhase = 0; post({ micClose: 1 }); }
+  if (camState !== 0) { camState = 0; camFrame = null; post({ camClose: 1 }); }
 }
 setInterval(() => {
   if (!running) return;
@@ -225,7 +243,7 @@ async function start(what) {
 }
 const on = {
   async init(m) {
-    cfg = m; const c = m.canvas; W = c.width; H = c.height;
+    cfg = m; const c = m.canvas; W = c.width; H = c.height; camCap = !!(m.cap && m.cap.camera);
     ctx = c.getContext('2d', { alpha: false });
     if (!navigator.locks) { post({ event: 'dead This page has to be opened over https, or from localhost on this computer.' }); return; }
     await only();
@@ -270,5 +288,11 @@ const on = {
   },
   micReady(m) { micState = 2; micInRate = Number.isFinite(m.rate) && m.rate > 0 ? m.rate : 48000; micHead = 0; micLen = 0; micPhase = 0; },
   micError() { micState = 3; micHead = 0; micLen = 0; micPhase = 0; },
+  camFrame(m) {
+    if (camState !== 2 || !m.data || m.w !== camW || m.h !== camH || m.data.length !== camW * camH * 3 / 2) return;
+    camFrame = m.data;
+  },
+  camReady() { camState = 2; camFrame = null; },
+  camError() { camState = 3; camFrame = null; },
 };
 onmessage = e => Promise.resolve(on[e.data.t](e.data)).catch(x => post({ event: 'dead ' + (x.stack || x) }));

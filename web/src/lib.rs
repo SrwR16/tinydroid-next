@@ -34,6 +34,12 @@ extern "C" {
     fn js_mic_read(out: *mut i16, samples: usize) -> i32;
     fn js_mic_ready() -> i32;
     fn js_mic_close();
+    fn js_camera_count() -> i32;
+    fn js_camera_open(width: u32, height: u32) -> i32;
+    fn js_camera_width() -> i32;
+    fn js_camera_height() -> i32;
+    fn js_camera_read(out: *mut u8, bytes: usize) -> i32;
+    fn js_camera_close();
 }
 fn log(p: i32, s: &str) { unsafe { js_log(p, s.as_ptr(), s.len()) } }
 
@@ -67,6 +73,14 @@ impl Host for H {
     }
     fn microphone_ready(&self) -> bool { unsafe { js_mic_ready() != 0 } }
     fn microphone_close(&mut self) { unsafe { js_mic_close() } }
+    fn camera_count(&self) -> usize { if unsafe { js_camera_count() } > 0 { 1 } else { 0 } }
+    fn camera_open(&mut self, width: u32, height: u32) -> bool { unsafe { js_camera_open(width, height) != 0 } }
+    fn camera_size(&self) -> (u32, u32) { (unsafe { js_camera_width() }.max(0) as u32, unsafe { js_camera_height() }.max(0) as u32) }
+    fn camera_read(&mut self, out: &mut [u8]) -> usize {
+        let n = unsafe { js_camera_read(out.as_mut_ptr(), out.len()) };
+        if n <= 0 { 0 } else { (n as usize).min(out.len()) }
+    }
+    fn camera_close(&mut self) { unsafe { js_camera_close() } }
 }
 static mut LEVEL: i32 = 4;
 static mut SOUND: bool = false;
