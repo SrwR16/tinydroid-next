@@ -1,22 +1,29 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Tinydroid: an entire Android emulator in 50 MB of RAM" width="100%">
+  <img src="assets/banner-next.svg" alt="TinyDroid-Next: Android 11 apps without the phone. A community fork of Tinydroid by zhinea." width="100%">
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-free%20for%20personal%20use-2747FF" alt="License: free for personal use"></a>
-  <img src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20Linux%20%C2%B7%20browser-2747FF" alt="Runs on Windows, Linux and in the browser">
+  <a href="https://github.com/SrwR16/tinydroid-next/releases"><img src="https://img.shields.io/badge/releases-TinyDroid--Next-2747FF" alt="TinyDroid-Next releases"></a>
+  <a href="https://github.com/zhinea/tinydroid"><img src="https://img.shields.io/badge/fork%20of-Tinydroid-646AEF" alt="Fork of Tinydroid"></a>
+  <img src="https://img.shields.io/badge/license-noncommercial-D5FE00" alt="Noncommercial license">
   <img src="https://img.shields.io/badge/Android-11%20(API%2030)-2747FF" alt="Android 11, API 30">
-  <img src="https://img.shields.io/badge/microphone-Linux%20ALSA-2747FF" alt="Microphone capture on Linux through ALSA">
+  <img src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20Linux%20%C2%B7%20browser-2747FF" alt="Runs on Windows, Linux and in the browser">
 </p>
 
+> [!IMPORTANT]
+> **TinyDroid-Next is a community fork of [Tinydroid](https://github.com/zhinea/tinydroid), originally created by [zhinea](https://github.com/zhinea) and the Tinydroid authors.** The original project deserves the credit for the runtime, the Android 11 integration and the memory design. This fork exists to add useful hardware and media support for users. It is non-commercial and does not sell licenses. The original license, notices and commercial contact stay with the original project.
+
 > [!WARNING]
-> Tinydroid is not affiliated with any token, coin or crypto community. If anyone uses the name Tinydroid for one, it is not us. That includes the token on Solana.
+> Tinydroid and TinyDroid-Next are not affiliated with any token, coin or crypto community. If anyone uses either name for one, it is not us. That includes the token on Solana.
 
-**The same app on the same Android™ 11: 2,962 MB of RAM in Android Studio's emulator, 6 MB in Tinydroid.**
+<p align="center">
+  <strong>Android 11 apps without the phone.</strong><br>
+  One process. No virtual machine. No kernel. About 6 MB at the home screen.
+</p>
 
-Tinydroid runs Android apps without running a phone. There is no emulated computer, no kernel to boot and nothing to switch on in the BIOS. Start it, drag an APK into the window, and use the app.
+TinyDroid-Next runs Android apps without running a phone. There is no emulated computer, no kernel to boot and nothing to switch on in the BIOS. Start it, drag an APK into the window, and use the app. It is a compatibility layer, like [Wine](https://www.winehq.org), but for Android apps.
 
-So it is not an emulator. It is a compatibility layer, like [Wine](https://www.winehq.org), but for Android apps.
+The upstream Tinydroid measurement still sets the scale:
 
 | [Markor](https://f-droid.org/packages/net.gsantner.markor/) open on Android 11 | Android Studio's emulator | Tinydroid |
 |---|---|---|
@@ -26,57 +33,56 @@ So it is not an emulator. It is a compatibility layer, like [Wine](https://www.w
 
 An app that somebody is using takes more than one that waits: 25 MB on average over 84 open-source apps, Android included. [How this was measured](docs/usage.md#measurements)
 
-It is experimental. Most of the open-source apps we tried work, some do not: see [what works](#what-works).
+TinyDroid-Next is experimental. Most open-source apps work, some do not. The hardware additions in this fork are newer than the upstream compatibility runs, so test them with your own apps.
 
-**Tinydroid must not be used for botting, mass account creation, cheating or any other kind of abuse.** That is why it runs [one device per computer](#one-device-per-computer), and no setting changes that.
+**TinyDroid-Next must not be used for botting, mass account creation, cheating or any other kind of abuse.** That is why it runs [one device per computer](#one-device-per-computer), and no setting changes that.
 
-## What is inside
+## What this fork adds
 
-Tinydroid is small because it keeps only what one app needs at a time:
+| Addition | Platform | What works now | Still open |
+|---|---|---|---|
+| **Microphone** | Linux | `AudioRecord` through ALSA, PCM 8/16/float, blocking and non-blocking reads, markers, timestamps, `RECORD_AUDIO` prompt and AppOps | Windows, browser, OpenSL ES capture, MediaRecorder audio, multiple capture streams |
+| **Location** | Linux, Windows | `LocationManager` with `gps`, `network`, `passive` and `fused`, permission prompt, last/current/periodic updates, `TINYDROID_LOCATION` and `adb shell location set` | Real GPS or network geolocation, browser geolocation, Geocoder |
+| **Camera** | Linux | Camera1 preview into a `Surface` or `SurfaceTexture`, `takePicture` JPEG and shutter callbacks through V4L2, `CAMERA` prompt and AppOps | Camera2, CameraX, preview callbacks, video recording, Windows and browser cameras |
 
-- **A real Android 11 framework.** The AOSP framework, system services and core libraries run on a virtual machine written for Tinydroid, with a JIT for DEX code.
-- **ARM64 native apps.** Native libraries are translated to x86-64 while they run, with no guest kernel. Their system calls are answered by Tinydroid.
-- **A small graphics and media stack.** OpenGL ES 3, software rendering, H.264/H.265 decoding, MP3/Vorbis/Opus/FLAC/WAV/AAC sound, and a compact Java UI toolkit are built in.
-- **Audio in both directions.** `AudioTrack`, `MediaPlayer`, `SoundPool`, OpenSL ES and AAudio play sound. On Linux, `AudioRecord` can now capture from the computer's microphone through ALSA.
-- **A host boundary that stays honest.** The core knows nothing about the operating system. The Linux, Windows and browser hosts provide time, files, windows, sound and (where available) capture.
-- **Memory that is paid for only when used.** Untouched pages are packed, cold photos release their pixels, and the home screen stays around 5 to 6 MB.
-
-The details are in [the architecture document](docs/architecture.md).
+The fork keeps the upstream core intact. The new APIs live at the host boundary and in the Android service layer, so the one-process design and the memory limits still apply.
 
 ## Platform support
 
 | Capability | Linux | Windows | Browser (WebAssembly) |
 |---|---|---|---|
-| Window / screen | X11 window or `--serve` page | Native window | Page |
-| Android apps, ARM64 translation | Yes | Yes | Yes (interpreter only) |
+| Window or screen | X11 window or `--serve` page | Native window | Page |
+| Android apps, ARM64 translation | Yes | Yes | Yes, interpreter only |
 | `adb`, shell, `am instrument` | Yes | Yes | No |
 | Sound playback | ALSA | winmm | Web Audio |
-| **Microphone capture (`AudioRecord`)** | **Yes, ALSA** | Not yet | Not yet |
-| **Location (`LocationManager`)** | **Yes, configurable fix** | **Yes, configurable fix** | Not yet |
-| Camera | Not yet | Not yet | Not yet |
-| WebView pages | Chrome/Chromium | Chrome/Chromium or WebView2 | No |
+| Microphone capture | ALSA, `AudioRecord` | Not yet | Not yet |
+| Location | Configurable fix | Configurable fix | Not yet |
+| Camera | Camera1 preview and JPEG, V4L2 | Not yet | Not yet |
+| WebView pages | Chrome or Chromium | Chrome, Chromium or WebView2 | No |
 | OpenGL ES | Software or graphics card | Software or graphics card | Software |
 | Network | Yes | Yes | No |
 
-## Get it
+## Get TinyDroid-Next
 
-Tinydroid is free for personal use and for developers who work alone, also for apps that they sell. Companies need a [paid license](#license).
+Releases are published at [SrwR16/tinydroid-next releases](https://github.com/SrwR16/tinydroid-next/releases).
 
-**Windows** (64-bit, Windows 10 1803 or newer): download the ZIP from [Releases](https://github.com/SrwR16/tinydroid-next/releases), unpack it, run `tinydroid-v<version>.exe` and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
+**Windows** (64-bit, Windows 10 1803 or newer): download the ZIP, unpack it into one folder, run the program and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown. [Why, and how to check](docs/usage.md#a-virus-warning).
 
-**Linux** (x86-64): unpack the `.tar.xz` from the same place or [build it](docs/building.md), then
+**Linux** (x86-64): unpack the `.tar.xz` from the same place or [build it](docs/building.md), then run:
 
     ./tinydroid --serve 8080 --net
 
-and open http://localhost:8080. Versions after 0.11.5 also have a window: run `./tinydroid` and drag an APK into it. [More about it](docs/usage.md#linux)
+Open http://localhost:8080. To use the native window instead, run `./tinydroid`.
 
-**Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
+**Browser**: the same runtime as WebAssembly, slower and without a JIT. See [building.md](docs/building.md).
 
-Once a day the packages report how well Tinydroid ran, which apps crashed, and what kind of computer it runs on. The home screen says so before anything is sent. [What is sent, and how to turn it off](docs/privacy.md)
+The fork keeps the upstream statistics behaviour and opt-out. [What is sent, and how to turn it off](docs/privacy.md)
 
-## Microphone capture on Linux
+## Using the new hardware support
 
-Linux hosts can now record from the computer's default ALSA capture device. This is the native path behind Android's `AudioRecord`:
+### Microphone on Linux
+
+Linux hosts record from the computer's default ALSA capture device. This is the native path behind Android's `AudioRecord`:
 
 ```java
 AudioRecord record = new AudioRecord(
@@ -91,100 +97,152 @@ AudioRecord record = new AudioRecord(
 if (record.getState() == AudioRecord.STATE_INITIALIZED) {
     record.startRecording();
     short[] pcm = new short[960];
-    int n = record.read(pcm, 0, pcm.length); // blocking; READ_NON_BLOCKING is supported too
+    int n = record.read(pcm, 0, pcm.length); // READ_NON_BLOCKING is supported too
     record.stop();
     record.release();
 }
 ```
 
-What works:
+An app that declares `RECORD_AUDIO` gets the normal permission question. The app's settings page lists the microphone group, and `AppOpsManager` allow, ignore and deny states are respected. Without permission, `AudioRecord` stays uninitialized.
 
-- **Permission flow.** An app that declares `RECORD_AUDIO` gets the normal permission question, the group appears in the app's settings page, and `AppOpsManager` (`RECORD_AUDIO` allow/ignore/deny) is respected. Without permission, `AudioRecord` stays uninitialized, as on a phone.
-- **`AudioRecord` lifecycle and formats.** `native_setup`, start/stop, release/finalize, buffer-size queries, PCM 8-bit / 16-bit / float, byte arrays, short arrays, float arrays and direct `ByteBuffer` reads. Blocking and non-blocking reads are both implemented.
-- **Position and metadata.** Marker and periodic position events, `getTimestamp`, routed input device ID, port ID, active-microphone fallback, preferred input device selection and `getMetrics` are wired.
-- **Device feature.** The device advertises `android.hardware.microphone`, so apps that check for it can use the capture path.
-- **Host boundary.** The core asks the host for `microphone`, `microphone_read`, `microphone_ready` and `microphone_close`. Linux implements them in `host/src/unix/sound.rs` with ALSA; other hosts currently answer that there is no microphone.
+The default ALSA capture device must exist and be readable by the user running TinyDroid-Next. If the computer has no capture device, `AudioRecord` initializes but `startRecording()` fails cleanly and reads return no data.
 
-Current limits:
+### Location
 
-- Capture is **Linux only** for now. Windows and browser capture backends are still on the roadmap.
-- One ALSA capture stream is active at a time; a second `AudioRecord` that starts with another format reconfigures the host stream.
-- `MediaRecorder` audio recording, OpenSL ES / AAudio capture, and the camera are not implemented yet. `AudioRecord` is the supported capture API today.
-- The default ALSA capture device must exist and be readable by the user running Tinydroid. On systems where the desktop user is not in the `audio` group, grant access through the desktop's audio stack or run with the right group.
+Location comes from a configured fix. TinyDroid-Next does not invent a GPS position when none is configured.
 
-If an app asks for the microphone and the computer has no capture device, `AudioRecord` initializes but `startRecording()` fails cleanly, and reads return no data instead of crashing the app.
+Set a fix for a run:
 
-## For app developers
+    TINYDROID_LOCATION=-6.2,106.8,25 ./tinydroid --serve 8080 --net
 
-    adb connect localhost:5555
-    adb install app-debug.apk
-    adb logcat
+Or set and clear it while the device runs:
 
-Android Studio, Gradle, Flutter and React Native find the device like any other. On Linux, start it with `--adb` for that. `logcat`, `am instrument`, `run-as`, `forward` and `reverse` work, and your app reaches the computer as `10.0.2.2`, as in the official emulator. Only a debugger (JDWP) is missing so far. [More about adb](docs/usage.md#developing-with-adb)
+    adb shell location set -6.2 106.8 25
+    adb shell location get
+    adb shell location clear
 
-Useful commands while working on capture, location or media apps:
+Apps get the normal `gps`, `network`, `passive` and `fused` providers, the location permission question, and last, current and periodic updates. The fix lives in `/data/system/location` when set with the shell command, with the host environment variable as fallback. The browser host has no location service yet.
+
+### Camera on Linux
+
+Camera1 apps can open `/dev/video0`, preview into a `Surface` or `SurfaceTexture`, and take a JPEG picture:
+
+- `Camera.open`, `getCameraInfo`, `getParameters`, `setParameters`, `setPreviewDisplay`, `setPreviewTexture`, `startPreview`, `stopPreview`, `takePicture`, `autoFocus` and `release` are wired.
+- Preview frames are read through V4L2 memory-mapped streaming, converted from YUYV to NV21, and queued into the preview surface as RGBA.
+- `takePicture` turns the last frame into JPEG with the runtime's own encoder and posts shutter and compressed-image callbacks.
+- An app that declares `CAMERA` gets the normal permission question on a computer with a camera. A computer without a camera does not ask.
+
+Camera2, CameraX, preview frame callbacks and video recording are not implemented yet. Windows and browser camera capture are also still open.
+
+### Developer commands
 
     ./tinydroid --serve 8080 --net --adb
     adb shell pm grant <package> android.permission.RECORD_AUDIO
+    adb shell pm grant <package> android.permission.CAMERA
+    adb shell pm grant <package> android.permission.ACCESS_FINE_LOCATION
     adb shell appops set <package> RECORD_AUDIO allow
+    adb shell appops set <package> CAMERA allow
     adb shell location set -6.2 106.8 25
-    TINYDROID_LOCATION=-6.2,106.8,25 ./tinydroid --serve 8080 --net
-
-Location uses a configured fix: `TINYDROID_LOCATION=lat,lon[,accuracy]` at start, or `adb shell location set LAT LON [ACCURACY]` while running. Apps get the normal `gps`, `network`, `passive` and `fused` providers, the location permission question, and update callbacks. No GPS or network geolocation is invented when nothing is configured.
 
 The headless development build can run an APK and inspect it without a window:
 
     target/quick/tinydroid app-debug.apk --data /tmp/try --net \
         --script "until MainActivity 20000; idle 5000; shot /tmp/a.png; mem"
 
-[Testing](docs/testing.md) lists the scripts and test switches. `make unit` runs the Rust tests; `make test` needs the system image.
+[Testing](docs/testing.md) lists the scripts and test switches. `make unit` runs the Rust tests. `make test` needs the system image.
 
-## What works
+## Updating TinyDroid-Next
 
-Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264 and H.265, sound playback, microphone capture on Linux, configurable location, files, the clipboard, split APKs, and the network.
+The current manual update is the same contract as upstream Tinydroid: download the new program from the [fork releases](https://github.com/SrwR16/tinydroid-next/releases), close the running program, copy the new program into the same folder, and start it. The new program repairs the embedded Java files through `host/src/own.rs`, and `storage/` keeps apps, accounts and settings.
 
-368 free apps from F-Droid were tried with it: 169 do what they are for (152 outright and 17 with limits), 179 start but mostly want an account, a server or a second device before they show more, and 20 do not work. [The list](docs/apps.md)
+A safe in-app updater is planned. The design is in [docs/updater.md](docs/updater.md). The short version:
 
-Not there: camera, Bluetooth, Google Play and everything that needs it, 32-bit libraries. Microphone capture is Linux-only for now. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
+- Check a signed release manifest from `SrwR16/tinydroid-next`, never a silent download.
+- Verify size and SHA256 before the file can run.
+- Replace only the program, never `storage/` or the user's apps.
+- Use a helper process so a running Windows executable is not overwritten.
+- Keep the previous program for rollback and repair the image through the existing `own::mend` path.
+- Stop with a clear full-package link when an update needs a newer image.
+
+The updater is not implemented yet. Do not describe it as available until the checks in [docs/updater.md](docs/updater.md) pass.
+
+## Under the hood
+
+TinyDroid-Next keeps the upstream design: one process, one app at a time, and a host boundary around everything the core cannot do alone.
+
+- **A real Android 11 framework.** AOSP framework classes, system services and core libraries run on a virtual machine written for Tinydroid, with a JIT for DEX code.
+- **ARM64 native apps.** Native libraries are translated to x86-64 while they run. There is no guest kernel, and their system calls are answered by the runtime.
+- **A small graphics and media stack.** OpenGL ES 3, software rendering, H.264 and H.265 decoding, sound playback and decoding, camera and microphone capture, and a compact Java UI toolkit.
+- **A host boundary that stays honest.** The core knows nothing about the operating system. Linux, Windows and browser hosts provide time, files, windows, sound and, where available, capture.
+- **Memory that is paid for only when used.** Untouched pages are packed, cold photos release their pixels, and the home screen stays around 5 to 6 MB.
+
+The full design is in [docs/architecture.md](docs/architecture.md).
+
+## What works and what does not
+
+Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264 and H.265, sound, microphone capture on Linux, configurable location, Linux Camera1 preview and JPEG, files, the clipboard, split APKs, and the network.
+
+Upstream Tinydroid tried 368 free apps from F-Droid: 169 do what they are for (152 outright and 17 with limits), 179 start but mostly want an account, a server or a second device before they show more, and 20 do not work. [The upstream list](docs/apps.md)
+
+Not there: Camera2 and CameraX, video recording, sensors, Bluetooth, NFC, USB, telephone, Google Play and everything that needs it, and 32-bit libraries. Microphone capture is Linux-only. Camera capture is Linux Camera1 only. Location uses a configured fix. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
 
 ## One device per computer
 
-Tinydroid is made for trying and developing apps, so it cannot be used to run a farm of phones. This is part of the source code, not a setting:
+TinyDroid-Next keeps the upstream limit. A computer runs one device at a time, and no option changes that.
 
-- A computer runs one Tinydroid. Starting it again shows the window that is already open.
+- A computer runs one TinyDroid-Next. Starting it again shows the window that is already open.
 - It runs on the computer itself. In a virtual machine, an emulator or a container such as Docker it does not start.
-- `adb` and scripts can tap, type and read the views only in apps that you are developing (debuggable ones).
-- It has no replacement for Google's services, no root, and says honestly that it is Tinydroid. Apps that insist on a certified phone will not run.
+- `adb` and scripts can tap, type and read the views only in apps that you are developing, which means debuggable apps.
+- It has no replacement for Google's services, no root, and says honestly that it is Tinydroid-based. Apps that insist on a certified phone will not run.
+
+## Direction and ideas
+
+[docs/directions.md](docs/directions.md) reviews every implemented area and lists the next useful work:
+
+1. Safe updater and signed release manifest.
+2. Hardware verification with deterministic fake backends.
+3. Camera2 and CameraX, then MediaRecorder audio and video.
+4. Windows and browser capture.
+5. Permission indicators and recent-access history.
+6. Lower-copy capture paths that respect the memory budget.
+
+The upstream roadmap is still useful for the core runtime: [docs/roadmap.md](docs/roadmap.md).
 
 ## Contributing
 
-An app that does not work is the most useful report there is: its name, where to get it, and the log. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change. Tinydroid speaks English, Indonesian and Simplified Chinese so far, and [another language is one text file](CONTRIBUTING.md#translating). [Documentation](docs/)
+An app that does not work is the most useful report. Include its name, where to get it, what you did, and the log. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and send a change. The project speaks English, Indonesian and Simplified Chinese so far. [Another language is one text file](CONTRIBUTING.md#translating).
 
-For capture work, the next steps on the roadmap are a Windows audio backend, browser `getUserMedia`, `MediaRecorder`/OpenSL ES capture, and a Linux V4L2 camera backend with the Camera2 service. [Roadmap](docs/roadmap.md)
+This fork follows the upstream rules: small verified commits, no new crate or thread without a strong reason, no commercial app names or APKs, and no changes to the one-device, no-root and no-disguise limits.
 
-## Support
+## Credits and original project
 
-If you want to support the development of Tinydroid, you can do that through [GitHub Sponsors](https://github.com/sponsors/zhinea).
+TinyDroid-Next is built on [Tinydroid](https://github.com/zhinea/tinydroid) by [zhinea](https://github.com/zhinea) and the Tinydroid authors. The original project created the runtime, the Android 11 compatibility layer, the memory design and the documentation this fork builds on.
 
-A report about an app that fails, or a repair, helps just as much.
+- Original project: <https://github.com/zhinea/tinydroid>
+- Original license and notices: [LICENSE](LICENSE), [NOTICE](NOTICE)
+- Fork repository: <https://github.com/SrwR16/tinydroid-next>
 
-## License
+## License and commercial use
 
-Tinydroid is under the [PolyForm Noncommercial License 1.0.0](LICENSE), with one more permission for developers who work alone.
+TinyDroid-Next is a non-commercial fork. It does not sell licenses and does not grant commercial rights. The original [PolyForm Noncommercial License 1.0.0](LICENSE) and the original [NOTICE](NOTICE) remain in force, and the original project and its authors keep their copyright.
+
+The upstream terms are:
 
 **Free:**
 
 - Personal and other noncommercial use.
-- Individual developers who work alone may use Tinydroid to develop and test their own apps, also if those apps cost money or earn some. The license itself does not say this, so it is given here and in [NOTICE](NOTICE) in addition.
+- Individual developers who work alone may use Tinydroid to develop and test their own apps, also if those apps cost money or earn some. The license itself does not say this, so it is given in [NOTICE](NOTICE) in addition.
 - Charities, schools, universities, public research and the other organizations that the [license](LICENSE) names under "Noncommercial Organizations".
 
-**A paid license is needed** if
+**A paid license is needed from the original project** if:
 
-- a company uses Tinydroid, whether the app that it works on is free or paid, or
-- Tinydroid becomes a part or a feature of another product.
+- a company uses Tinydroid or this fork, whether the app is free or paid, or
+- Tinydroid or this fork becomes a part or a feature of another product.
 
-For a paid license, or if you are not sure what holds for you, write to [fadla@biome.id](mailto:fadla@biome.id).
+For commercial licensing, or if you are not sure what applies to you, contact the original project owner at [fadla@biome.id](mailto:fadla@biome.id). Do not ask this fork to sell you a commercial license.
+
+If you want to support the original development, use [GitHub Sponsors for zhinea](https://github.com/sponsors/zhinea). A report about an app that fails, or a repair, helps just as much.
 
 Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
 
-Android is a trademark of Google LLC. Tinydroid is an independent project and has no connection with Google.
+Android is a trademark of Google LLC. Tinydroid and TinyDroid-Next are independent projects and have no connection with Google.

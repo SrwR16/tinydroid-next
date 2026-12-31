@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="TinyDroid-Next: Android 11 apps without the phone. A community fork of Tinydroid by zhinea.">
+  <title>TinyDroid-Next</title>
+  <defs>
+    <clipPath id="frame"><rect width="1200" height="320" rx="30"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1020"/><stop offset="1" stop-color="#111a33"/></linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2747ff"/><stop offset="0.55" stop-color="#646aef"/><stop offset="1" stop-color="#d5fe00"/></linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1"/></pattern>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="320" fill="url(#bg)"/>
+    <rect width="1200" height="320" fill="url(#grid)"/>
+    <circle cx="1080" cy="40" r="180" fill="#2747ff" fill-opacity="0.16"/>
+    <circle cx="1080" cy="40" r="120" fill="none" stroke="#646aef" stroke-opacity="0.55" stroke-width="2"/>
+    <circle cx="1080" cy="40" r="70" fill="none" stroke="#d5fe00" stroke-opacity="0.45" stroke-width="2"/>
+    <rect x="0" y="0" width="10" height="320" fill="url(#accent)"/>
+    <text x="64" y="116" fill="#f4f5f6" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="68" font-weight="800" letter-spacing="-2">TinyDroid<tspan fill="#d5fe00">-Next</tspan></text>
+    <text x="66" y="166" fill="#b8c2de" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="19" letter-spacing="0.4">Android 11 apps without the phone.</text>
+    <text x="66" y="196" fill="#7f8db3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14">A community fork of Tinydroid. Original project by zhinea.</text>
+    <g transform="translate(930 150)">
+      <rect x="0" y="0" width="150" height="116" rx="38" fill="#2747ff"/>
+      <rect x="-13" y="88" width="26" height="40" rx="10" fill="#2747ff" transform="rotate(8 -0 108)"/>
+      <rect x="137" y="88" width="26" height="40" rx="10" fill="#2747ff" transform="rotate(-8 150 108)"/>
+      <circle cx="48" cy="58" r="18" fill="#f4f5f6"/><circle cx="53" cy="58" r="8" fill="#0b1020"/>
+      <circle cx="102" cy="50" r="26" fill="#f4f5f6"/><circle cx="112" cy="50" r="12" fill="#0b1020"/>
+      <circle cx="150" cy="92" r="9" fill="#d5fe00"/>
+    </g>
+    <text x="66" y="274" fill="#5f6b8a" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">WINDOWS  ·  LINUX  ·  WEBASSEMBLY  ·  ANDROID 11 / API 30</text>
+  </g>
+</svg>
