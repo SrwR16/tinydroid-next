@@ -1,4 +1,5 @@
-TINYDROID FOR WINDOWS
+TINYDROID-NEXT FOR WINDOWS
+TinyDroid-Next is a non-commercial community fork of Tinydroid, originally by zhinea and the Tinydroid authors. Original project: https://github.com/zhinea/tinydroid
 (Bahasa Indonesia: lihat bagian kedua.)
 
 Requires 64-bit Windows 10 (1803) or newer on a real computer: Tinydroid does
@@ -16,6 +17,12 @@ Google Play is not included.
 Updating
 Put the new program into this folder and start it. Apps and their data are
 kept. The old program can be deleted then.
+With network, the signed updater can check and install a release:
+  tinydroid.exe --check-update
+  tinydroid.exe --download-update
+  tinydroid.exe --rollback
+Close TinyDroid-Next before applying an update. Use --apply-update after
+downloading; the helper keeps the previous program for rollback.
 
 Controls
   Mouse, wheel         finger, scrolling

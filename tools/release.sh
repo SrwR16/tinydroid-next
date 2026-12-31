@@ -20,4 +20,4 @@ if [ -z "$key" ] && [ -n "${TINYDROID_UPDATE_KEY_PEM:-}" ]; then
 fi
 [ -n "$key" ] || { echo "TINYDROID_UPDATE_KEY (or TINYDROID_UPDATE_KEY_PEM) with the Ed25519 signing key is required" >&2; exit 1; }
 python3 tools/mkupdate.py "$O" "$V" --key "$key" --image-version "${TINYDROID_IMAGE_VERSION:-1}"
-cd "$O"; sha256sum * > SHA256SUMS; cat SHA256SUMS
+cd "$O"; find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS; cat SHA256SUMS

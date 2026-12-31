@@ -16,8 +16,8 @@ from pathlib import Path
 
 REPO = "SrwR16/tinydroid-next"
 ASSETS = {
-    "linux-x86_64": "tinydroid-{version}-linux-x86_64",
-    "windows-x86_64": "tinydroid-{version}.exe",
+    "linux-x86_64": "tinydroid-v{version}-linux-x86_64",
+    "windows-x86_64": "tinydroid-v{version}.exe",
 }
 
 
@@ -82,7 +82,9 @@ def main():
     key = Path(args.key)
     if not key.is_file():
         sys.exit(f"signing key not found: {key}")
-    pinned = Path(__file__).resolve().parent.parent / "assets" / "update-key.pub"
+    root = Path(__file__).resolve().parent.parent
+    pinned = root / "assets" / "update-key.pub"
+    pin_pem = root / "assets" / "update-key.pem"
     pub_der = subprocess.check_output(["openssl", "pkey", "-in", str(key), "-pubout", "-outform", "DER"])
     pub_hex = pub_der[-32:].hex()
     expected = pinned.read_text().strip()
@@ -92,6 +94,7 @@ def main():
     subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", str(key), "-in", str(out), "-out", str(sig)], check=True)
     if sig.stat().st_size != 64:
         sys.exit(f"unexpected Ed25519 signature size: {sig.stat().st_size}")
+    subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", str(pin_pem), "-in", str(out), "-sigfile", str(sig)], check=True, stdout=subprocess.DEVNULL)
     print(sig)
     print(out)
 

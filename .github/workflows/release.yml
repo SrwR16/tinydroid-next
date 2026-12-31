@@ -33,6 +33,10 @@ jobs:
         env:
           TINYDROID_STATS: "${{ secrets.TINYDROID_STATS }}"
           TINYDROID_UPDATE_KEY_PEM: "${{ secrets.TINYDROID_UPDATE_KEY }}"
+      - name: verify the release manifest and signatures
+        run: |
+          openssl pkeyutl -verify -rawin -pubin -inkey assets/update-key.pem -in out/update.json -sigfile out/update.json.sig
+          (cd out && sha256sum -c SHA256SUMS)
       - name: what people get does not start here, because this computer is a virtual one
         run: mkdir try; tar -C try -xf out/tinydroid-$TAG-linux-x86_64.tar.xz; r=0; timeout 60 try/*/tinydroid --serve 0 || r=$?; [ $r = 3 ]
       # so the check on Windows gets the same program with the feature that lets it start on GitHub (host/Cargo.toml), and nobody else does
@@ -41,8 +45,8 @@ jobs:
         with: { name: for-the-check, path: target/x86_64-pc-windows-gnu/release/tinydroid.exe, retention-days: 1, if-no-files-found: error }
       - name: a draft that nobody sees yet
         run: |
-          notes=docs/releases/$TAG.md; [ -f "$notes" ] || { notes=$RUNNER_TEMP/notes; echo "Tinydroid ${TAG#v}" > "$notes"; }
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Tinydroid ${TAG#v}" --notes-file "$notes" out/*
+          notes=docs/releases/$TAG.md; [ -f "$notes" ] || { notes=$RUNNER_TEMP/notes; echo "TinyDroid-Next ${TAG#v}" > "$notes"; }
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "TinyDroid-Next ${TAG#v}" --notes-file "$notes" out/*
 
   windows:
     needs: packages

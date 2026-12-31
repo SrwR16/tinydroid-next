@@ -44,10 +44,10 @@ A release should contain:
 |---|---|
 | `update.json` | Small manifest with `version`, `tag`, `published_at`, `notes_url`, `min_version`, `image_version`, and one entry per platform asset with `name`, `url`, `size` and `sha256`. |
 | `update.json.sig` | Detached signature over `update.json` with a key pinned in the program. |
-| `tinydroid-next-<version>-linux-x86_64.tar.xz` | Full Linux package for a first install or a clean recovery. |
-| `tinydroid-next-<version>-windows-x86_64.zip` | Full Windows package for a first install or a clean recovery. |
-| `tinydroid-next-<version>.exe` | Program-only Windows asset for an in-place update. |
-| `tinydroid-next-<version>-linux-x86_64` | Program-only Linux asset for an in-place update. |
+| `tinydroid-v<version>-linux-x86_64.tar.xz` | Full Linux package for a first install or a clean recovery. |
+| `tinydroid-v<version>.zip` | Full Windows package for a first install or a clean recovery. |
+| `tinydroid-v<version>.exe` | Program-only Windows asset for an in-place update. |
+| `tinydroid-v<version>-linux-x86_64` | Program-only Linux asset for an in-place update. |
 | `SHA256SUMS` | Hashes for every asset, also checked by the client. |
 | `LICENSE.txt`, `NOTICE.txt` | Notices that travel with every binary. |
 
@@ -77,7 +77,7 @@ The signing key stays in a GitHub Actions secret. The public key is compiled int
 - Before starting the new program the helper writes `storage/update/boot`. The new program writes `storage/update/healthy` through `update::booted` only after it has repaired the image through `own::mend`, created the machine and opened the app or home screen. If the new program exits or does not become healthy within 20 seconds, the helper restores `<program>.previous`, starts the old program again and writes `storage/update/error.txt`. On success it clears `boot`, `pending` and `asset.bin` and keeps `<program>.previous`.
 - The helper never runs `own::mend` itself and never touches `storage/data`, apps, accounts or the image. Unit tests cover a successful swap and a failing new program that is rolled back.
 - `--rollback` starts the same helper in rollback mode on Linux and Windows. It moves the current program to `<program>.rolled-back`, restores `<program>.previous`, starts it with the same arguments and waits for the healthy marker. If the previous program does not start, it puts the current program back and writes `error.txt`. A successful rollback removes `<program>.rolled-back` and keeps the restored program in place.
-- The Windows updater path is type-checked against `x86_64-pc-windows-gnu`, but the full Windows program and updater have not been built or run on a real Windows machine here. Key rotation is still open and needs a later release that trusts both the old and new public keys.
+- The Windows updater path is type-checked against `x86_64-pc-windows-gnu`, but the full Windows program and updater have not been built or run on a real Windows machine here. Key rotation is still open and needs a later release that trusts both the old and new public keys. `assets/update-key.pem` is the public key in PEM form used by `mkupdate.py` to self-check the signature; `assets/update-key.pub` is the raw key compiled into the program.
 
 ## Two implementations of the network boundary
 
