@@ -52,6 +52,7 @@ The details are in [the architecture document](docs/architecture.md).
 | `adb`, shell, `am instrument` | Yes | Yes | No |
 | Sound playback | ALSA | winmm | Web Audio |
 | **Microphone capture (`AudioRecord`)** | **Yes, ALSA** | Not yet | Not yet |
+| **Location (`LocationManager`)** | **Yes, configurable fix** | **Yes, configurable fix** | Not yet |
 | Camera | Not yet | Not yet | Not yet |
 | WebView pages | Chrome/Chromium | Chrome/Chromium or WebView2 | No |
 | OpenGL ES | Software or graphics card | Software or graphics card | Software |
@@ -61,7 +62,7 @@ The details are in [the architecture document](docs/architecture.md).
 
 Tinydroid is free for personal use and for developers who work alone, also for apps that they sell. Companies need a [paid license](#license).
 
-**Windows** (64-bit, Windows 10 1803 or newer): download the ZIP from [Releases](https://github.com/zhinea/tinydroid/releases), unpack it, run `tinydroid-v<version>.exe` and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
+**Windows** (64-bit, Windows 10 1803 or newer): download the ZIP from [Releases](https://github.com/SrwR16/tinydroid-next/releases), unpack it, run `tinydroid-v<version>.exe` and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
 
 **Linux** (x86-64): unpack the `.tar.xz` from the same place or [build it](docs/building.md), then
 
@@ -121,11 +122,15 @@ If an app asks for the microphone and the computer has no capture device, `Audio
 
 Android Studio, Gradle, Flutter and React Native find the device like any other. On Linux, start it with `--adb` for that. `logcat`, `am instrument`, `run-as`, `forward` and `reverse` work, and your app reaches the computer as `10.0.2.2`, as in the official emulator. Only a debugger (JDWP) is missing so far. [More about adb](docs/usage.md#developing-with-adb)
 
-Useful commands while working on capture or media apps:
+Useful commands while working on capture, location or media apps:
 
     ./tinydroid --serve 8080 --net --adb
     adb shell pm grant <package> android.permission.RECORD_AUDIO
     adb shell appops set <package> RECORD_AUDIO allow
+    adb shell location set -6.2 106.8 25
+    TINYDROID_LOCATION=-6.2,106.8,25 ./tinydroid --serve 8080 --net
+
+Location uses a configured fix: `TINYDROID_LOCATION=lat,lon[,accuracy]` at start, or `adb shell location set LAT LON [ACCURACY]` while running. Apps get the normal `gps`, `network`, `passive` and `fused` providers, the location permission question, and update callbacks. No GPS or network geolocation is invented when nothing is configured.
 
 The headless development build can run an APK and inspect it without a window:
 
@@ -136,7 +141,7 @@ The headless development build can run an APK and inspect it without a window:
 
 ## What works
 
-Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264 and H.265, sound playback, microphone capture on Linux, files, the clipboard, split APKs, and the network.
+Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264 and H.265, sound playback, microphone capture on Linux, configurable location, files, the clipboard, split APKs, and the network.
 
 368 free apps from F-Droid were tried with it: 169 do what they are for (152 outright and 17 with limits), 179 start but mostly want an account, a server or a second device before they show more, and 20 do not work. [The list](docs/apps.md)
 
