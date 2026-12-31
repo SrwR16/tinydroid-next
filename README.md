@@ -155,16 +155,19 @@ The headless development build can run an APK and inspect it without a window:
 
 The current manual update is the same contract as upstream Tinydroid: download the new program from the [fork releases](https://github.com/SrwR16/tinydroid-next/releases), close the running program, copy the new program into the same folder, and start it. The new program repairs the embedded Java files through `host/src/own.rs`, and `storage/` keeps apps, accounts and settings.
 
-A safe in-app updater is planned. The design is in [docs/updater.md](docs/updater.md). The short version:
+The safe updater is being built in slices. The design is in [docs/updater.md](docs/updater.md).
 
-- Check a signed release manifest from `SrwR16/tinydroid-next`, never a silent download.
-- Verify size and SHA256 before the file can run.
-- Replace only the program, never `storage/` or the user's apps.
-- Use a helper process so a running Windows executable is not overwritten.
-- Keep the previous program for rollback and repair the image through the existing `own::mend` path.
-- Stop with a clear full-package link when an update needs a newer image.
+What works now on Linux:
 
-The updater is not implemented yet. Do not describe it as available until the checks in [docs/updater.md](docs/updater.md) pass.
+    ./tinydroid --check-update
+    ./tinydroid --download-update
+
+- Checks `update.json` from the fork's latest GitHub release. Only GitHub HTTPS URLs are accepted.
+- Rejects malformed manifests, wrong tag/version pairs, unsafe asset names and versions older than the running program.
+- Downloads the program-only asset and verifies its exact size and SHA256. It writes `storage/update/asset.bin` and `storage/update/pending` only after both checks pass.
+- Never replaces the running program, and never touches `storage/data`, apps, accounts or the image.
+
+Still open: signed manifests, the apply helper, rollback, first-start health check and Windows networking. Until those exist, `--download-update` only leaves a verified file for the next slice. Do not treat it as an automatic install.
 
 ## Under the hood
 

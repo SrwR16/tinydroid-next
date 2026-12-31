@@ -8,6 +8,9 @@ bash tools/dev/java.sh
 bash tools/dist.sh image "$O/tinydroid-$V-linux-x86_64.tar.xz"
 bash tools/dist-win.sh image "$O/tinydroid-$V.zip"
 unzip -p "$O/tinydroid-$V.zip" "tinydroid-windows/tinydroid-$V.exe" > "$O/tinydroid-$V.exe"
+# program-only assets for the safe updater; they contain no storage or image
+tar -xJf "$O/tinydroid-$V-linux-x86_64.tar.xz" -O tinydroid-linux-x86_64/tinydroid > "$O/tinydroid-$V-linux-x86_64"; chmod +x "$O/tinydroid-$V-linux-x86_64"
 # the packages have these in them, the program alone does not
 cp LICENSE "$O/LICENSE.txt"; cp NOTICE "$O/NOTICE.txt"
+python3 tools/mkupdate.py "$O" "$V" --image-version "${TINYDROID_IMAGE_VERSION:-1}"
 cd "$O"; sha256sum * > SHA256SUMS; cat SHA256SUMS

@@ -2,7 +2,7 @@
 
 TinyDroid-Next is a fork of [Tinydroid](https://github.com/zhinea/tinydroid). This document designs the updater before any code can replace a running program. The goal is simple: a failed check, download, replacement or first start must leave the device usable and must never touch apps, accounts, settings or the shared storage.
 
-The updater is a design today. Nothing in this document is implemented yet.
+The check and download slice is implemented and documented below. Applying a downloaded program, rollback and manifest signing are still open; until they exist, the updater never replaces a running program.
 
 ## What exists now
 
@@ -62,6 +62,16 @@ The release workflow must fail before publishing when any of these are true:
 - The manifest names a different repository or a non-GitHub download URL.
 
 The signing key stays in a GitHub Actions secret. The public key is compiled into TinyDroid-Next. HTTPS and GitHub alone are not enough for an automatic replacement: a compromised account or a mirror must not be able to install an arbitrary executable.
+
+## What is implemented in this slice
+
+- `host/src/update.rs` fetches a manifest over HTTPS on Linux through `libcurl.so.4` loaded with `dlopen`, with no new crate. Windows and the browser still report that update checks are not implemented.
+- `--check-update` validates the manifest, compares versions and prints the latest version, asset name, size, SHA256 and notes link. It writes only `storage/update/check.txt`.
+- `--download-update` does the same, downloads the program-only asset into memory, checks its exact size and SHA256, then writes `storage/update/asset.part`, flushes it, renames it to `storage/update/asset.bin` and writes `storage/update/pending`. A mismatch leaves no `asset.bin`.
+- Manifest fields `version`, `tag`, `notes_url`, `min_version`, `image_version` and per-platform `assets` are parsed strictly. Asset names with paths, unknown platforms, wrong tag/version pairs, non-GitHub URLs and redirects away from GitHub are rejected. `min_version` stops an in-place update and points to the full package instead.
+- `tools/mkupdate.py` builds `update.json` from the program-only release assets. `tools/release.sh` now creates the Linux program-only asset, the Windows program-only asset, `update.json` and `SHA256SUMS`.
+- `TINYDROID_UPDATE_TEST` and `TINYDROID_UPDATE_URL` exist only for local fixture tests of the HTTP and download path. With the test flag, only loopback HTTP URLs are additionally allowed.
+- Manifest signatures, the apply helper, Windows networking, the health marker and `--rollback` are not implemented yet.
 
 ## Two implementations of the network boundary
 
