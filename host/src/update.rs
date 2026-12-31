@@ -6,8 +6,9 @@ use std::path::Path;
 
 const REPO: &str = "SrwR16/tinydroid-next";
 const DEFAULT_URL: &str = "https://github.com/SrwR16/tinydroid-next/releases/latest/download/update.json";
-/// The public key that release manifests must be signed with. The private key stays in the release secret.
-const UPDATE_KEY: &str = include_str!("../../assets/update-key.pub");
+/// Public keys that release manifests may be signed with. The second file is for key rotation:
+/// ship it with the old key in one release, sign the next release with the new key.
+const UPDATE_KEYS: &str = concat!(include_str!("../../assets/update-key.pub"), "\n", include_str!("../../assets/update-key-next.pub"));
 const MANIFEST_LIMIT: usize = 1 << 20;
 const ASSET_LIMIT: usize = 128 << 20;
 
@@ -286,9 +287,11 @@ fn hex_bytes<const N: usize>(s: &str) -> Option<[u8; N]> {
     Some(out)
 }
 fn verify_signature(public_hex: &str, msg: &[u8], sig: &[u8]) -> bool {
-    let Some(pk) = hex_bytes::<32>(public_hex) else { return false };
     let Some(sig) = <&[u8; 64]>::try_from(sig).ok() else { return false };
-    crate::ed25519::verify(&pk, msg, sig)
+    public_hex.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).any(|line| {
+        let Some(pk) = hex_bytes::<32>(line) else { return false };
+        crate::ed25519::verify(&pk, msg, sig)
+    })
 }
 fn check_file(data: &str, text: &str) { let dir = Path::new(data).join("update"); let _ = std::fs::create_dir_all(&dir); let _ = std::fs::write(dir.join("check.txt"), text); }
 pub fn run(data: &str, download: bool) -> Result<String, String> {
@@ -296,7 +299,7 @@ pub fn run(data: &str, download: bool) -> Result<String, String> {
     let body = http::get(&url, MANIFEST_LIMIT).map_err(|e| format!("{e}\nThe release page is https://github.com/{REPO}/releases"))?;
     let sig_url = format!("{url}.sig");
     let sig = http::get(&sig_url, 128).map_err(|e| format!("update signature is missing or cannot be read: {e}\nThe release page is https://github.com/{REPO}/releases"))?;
-    if !verify_signature(UPDATE_KEY.trim(), &body, &sig) {
+    if !verify_signature(UPDATE_KEYS, &body, &sig) {
         return Err("update manifest signature is invalid; refusing to use this release".into());
     }
     let text = String::from_utf8(body).map_err(|_| "update manifest is not UTF-8")?;
@@ -674,7 +677,8 @@ mod tests {
         assert!(verify_signature(pk, b"", &sig));
         assert!(!verify_signature(pk, b"x", &sig));
         assert!(!verify_signature("not a key", b"", &sig));
-        assert!(hex_bytes::<32>(UPDATE_KEY).is_some());
+        assert!(UPDATE_KEYS.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).all(|l| hex_bytes::<32>(l).is_some()));
+        assert!(verify_signature(&format!("{pk}\n{}", "0".repeat(64)), b"", &sig));
     }
 
     #[cfg(target_os = "linux")]

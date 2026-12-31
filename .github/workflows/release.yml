@@ -1,10 +1,13 @@
-# Builds the packages from nothing (tools/release.sh), tries the one for Windows on a real Windows, and publishes them. It starts with a tag:
-#   git tag v0.12.0 && git push origin v0.12.0
-# or by hand (Actions, release, Run workflow). In a private repository a tag alone starts nothing, because the minutes cost something there.
-# By hand it can also try a branch and publish nothing: gh workflow run release.yml --ref <branch> -f publish=false
+# Builds the packages from nothing (tools/release.sh), tries the one for Windows on a real Windows,
+# and publishes them. A push to main checks host/Cargo.toml: if that version has no release yet, it
+# builds, then creates the tag and publishes the release only after every check succeeds.
+# A tag push builds that tag directly. A manual run can also try a branch and publish nothing:
+#   gh workflow run release.yml --ref <branch> -f publish=false
 name: release
 on:
-  push: { tags: ['v*'] }
+  push:
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch: { inputs: { publish: { description: 'Publish the packages? Otherwise they are only built and tried on Windows', type: boolean, default: true } } }
 permissions: { contents: write }
 env:
@@ -12,19 +15,35 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
-  packages:
-    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    outputs: { tag: '${{ steps.version.outputs.tag }}' }
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      skip: ${{ steps.version.outputs.skip }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: version
         run: |
           tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
           [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "$tag" ] || { echo "The tag has to be the version in host/Cargo.toml, $tag."; exit 1; }
-          ! gh release view "$tag" > /dev/null 2>&1 || { echo "There is a release $tag already."; exit 1; }
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "TAG=$tag" >> "$GITHUB_ENV"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag already exists; nothing to build."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  packages:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs: { tag: '${{ needs.plan.outputs.tag }}' }
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
       - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
       - run: bash tools/dev/setup.sh -y
@@ -35,7 +54,7 @@ jobs:
           TINYDROID_UPDATE_KEY_PEM: "${{ secrets.TINYDROID_UPDATE_KEY }}"
       - name: verify the release manifest and signatures
         run: |
-          openssl pkeyutl -verify -rawin -pubin -inkey assets/update-key.pem -in out/update.json -sigfile out/update.json.sig
+          python3 tools/checkupdate.py out/update.json out/update.json.sig
           (cd out && sha256sum -c SHA256SUMS)
       - name: what people get does not start here, because this computer is a virtual one
         run: mkdir try; tar -C try -xf out/tinydroid-$TAG-linux-x86_64.tar.xz; r=0; timeout 60 try/*/tinydroid --serve 0 || r=$?; [ $r = 3 ]
@@ -49,24 +68,42 @@ jobs:
           gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "TinyDroid-Next ${TAG#v}" --notes-file "$notes" out/*
 
   windows:
-    needs: packages
+    needs: [plan, packages]
+    if: needs.plan.outputs.skip != 'true'
     uses: ./.github/workflows/windows.yml
-    with: { tag: '${{ needs.packages.outputs.tag }}', program: for-the-check }
+    with: { tag: '${{ needs.plan.outputs.tag }}', program: for-the-check }
 
   publish:
-    needs: [packages, windows]
-    if: ${{ github.event_name == 'push' || inputs.publish }}
+    needs: [plan, packages, windows]
+    if: needs.plan.outputs.skip != 'true' && (github.event_name == 'push' || inputs.publish)
     runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
     steps:
-      - run: gh release edit '${{ needs.packages.outputs.tag }}' --draft=false --latest
+      - run: |
+          gh api "repos/$GH_REPO/git/ref/tags/$TAG" > /dev/null 2>&1 || gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+          gh release edit "$TAG" --draft=false --latest
+
+  # a failed build leaves no draft release or auto-created tag behind
+  cleanup:
+    needs: [plan, packages, windows]
+    if: ${{ always() && needs.plan.outputs.skip != 'true' && (needs.packages.result == 'failure' || needs.packages.result == 'cancelled' || needs.windows.result == 'failure' || needs.windows.result == 'cancelled') }}
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - run: |
+          if gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null | grep -q true; then gh release delete "$TAG" --yes; fi
+          if [ "$GITHUB_REF_TYPE" != tag ]; then gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$TAG" > /dev/null 2>&1 || true; fi
 
   # only tried: the draft goes, whatever Windows said about it
   tried:
-    needs: [packages, windows]
-    if: ${{ always() && github.event_name != 'push' && !inputs.publish && needs.packages.outputs.tag != '' }}
+    needs: [plan, packages, windows]
+    if: always() && github.event_name != 'push' && !inputs.publish && needs.plan.outputs.skip == 'false' && needs.packages.result == 'success' && needs.windows.result == 'success' && needs.packages.outputs.tag != ''
     runs-on: ubuntu-24.04
-    env: { TAG: '${{ needs.packages.outputs.tag }}' }
+    env: { TAG: '${{ needs.plan.outputs.tag }}' }
     steps:
       - run: |
           [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] || { echo "$TAG is no draft, it stays."; exit 1; }
           gh release delete "$TAG" --yes
+          if [ "$GITHUB_REF_TYPE" != tag ]; then gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$TAG" > /dev/null 2>&1 || true; fi

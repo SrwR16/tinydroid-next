@@ -83,18 +83,20 @@ def main():
     if not key.is_file():
         sys.exit(f"signing key not found: {key}")
     root = Path(__file__).resolve().parent.parent
-    pinned = root / "assets" / "update-key.pub"
-    pin_pem = root / "assets" / "update-key.pem"
     pub_der = subprocess.check_output(["openssl", "pkey", "-in", str(key), "-pubout", "-outform", "DER"])
     pub_hex = pub_der[-32:].hex()
-    expected = pinned.read_text().strip()
-    if pub_hex != expected:
-        sys.exit(f"signing key does not match the pinned public key in {pinned}")
+    expected = set()
+    for name in ("update-key.pub", "update-key-next.pub"):
+        f = root / "assets" / name
+        if f.is_file():
+            expected.update(l.strip() for l in f.read_text().splitlines() if l.strip() and not l.strip().startswith("#"))
+    if pub_hex not in expected:
+        sys.exit(f"signing key does not match any pinned public key in assets/update-key*.pub")
     sig = Path(str(out) + ".sig")
     subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", str(key), "-in", str(out), "-out", str(sig)], check=True)
     if sig.stat().st_size != 64:
         sys.exit(f"unexpected Ed25519 signature size: {sig.stat().st_size}")
-    subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", str(pin_pem), "-in", str(out), "-sigfile", str(sig)], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["python3", str(root / "tools" / "checkupdate.py"), str(out), str(sig)], check=True, stdout=subprocess.DEVNULL)
     print(sig)
     print(out)
 

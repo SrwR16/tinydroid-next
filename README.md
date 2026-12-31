@@ -43,7 +43,7 @@ TinyDroid-Next is experimental. Most open-source apps work, some do not. The har
 |---|---|---|---|
 | **Microphone** | Linux, Windows, Browser | `AudioRecord` through ALSA on Linux, winmm `waveIn` on Windows and `getUserMedia` in the browser, PCM 8/16/float, blocking and non-blocking reads, markers, timestamps, `RECORD_AUDIO` prompt and AppOps | OpenSL ES capture, MediaRecorder audio, multiple capture streams; the Windows and browser paths are compiled but not yet run on those targets |
 | **Location** | Linux, Windows, Browser | `LocationManager` with `gps`, `network`, `passive` and `fused`, permission prompt, last/current/periodic updates, `TINYDROID_LOCATION` and `adb shell location set`; browser geolocation in the page | Real GPS or network geolocation, Geocoder; browser permission and user-gesture timing |
-| **Camera** | Linux, Browser | Camera1 preview into a `Surface` or `SurfaceTexture`, `takePicture` JPEG and shutter callbacks through V4L2 on Linux and `getUserMedia` frames in the browser, `CAMERA` prompt and AppOps | Camera2, CameraX, preview callbacks, video recording, Windows camera; the browser path is compiled but not yet run interactively |
+| **Camera** | Linux, Windows, Browser | Camera1 preview into a `Surface` or `SurfaceTexture`, `takePicture` JPEG and shutter callbacks through V4L2 on Linux, Media Foundation on Windows and `getUserMedia` frames in the browser, `CAMERA` prompt and AppOps | Camera2, CameraX, preview callbacks, video recording; the Windows and browser paths are compiled but not yet run on those targets |
 
 The fork keeps the upstream core intact. The new APIs live at the host boundary and in the Android service layer, so the one-process design and the memory limits still apply.
 
@@ -57,7 +57,7 @@ The fork keeps the upstream core intact. The new APIs live at the host boundary 
 | Sound playback | ALSA | winmm | Web Audio |
 | Microphone capture | ALSA, `AudioRecord` | winmm `waveIn` (type-checked, not yet run on Windows) | `getUserMedia` (compiled, not yet run interactively) |
 | Location | Configurable fix | Configurable fix | Browser geolocation after permission |
-| Camera | Camera1 preview and JPEG, V4L2 | Not yet | Camera1 preview and JPEG, `getUserMedia` (compiled, not yet run interactively) |
+| Camera | Camera1 preview and JPEG, V4L2 | Media Foundation Camera1 (type-checked, not yet run on Windows) | Camera1 preview and JPEG, `getUserMedia` (compiled, not yet run interactively) |
 | WebView pages | Chrome or Chromium | Chrome, Chromium or WebView2 | No |
 | OpenGL ES | Software or graphics card | Software or graphics card | Software |
 | Safe updater | Signed check, download, apply, rollback | Wired with WinINet and helper, type-checked but not yet run on Windows | Cannot self-update |
@@ -126,15 +126,16 @@ Apps get the normal `gps`, `network`, `passive` and `fused` providers, the locat
 
 ### Camera on Linux
 
-Camera1 apps can open `/dev/video0` on Linux or the browser camera, preview into a `Surface` or `SurfaceTexture`, and take a JPEG picture:
+Camera1 apps can open `/dev/video0` on Linux, the default Media Foundation camera on Windows, or the browser camera, preview into a `Surface` or `SurfaceTexture`, and take a JPEG picture:
 
 - `Camera.open`, `getCameraInfo`, `getParameters`, `setParameters`, `setPreviewDisplay`, `setPreviewTexture`, `startPreview`, `stopPreview`, `takePicture`, `autoFocus` and `release` are wired.
 - Preview frames are read through V4L2 memory-mapped streaming, converted from YUYV to NV21, and queued into the preview surface as RGBA.
 - `takePicture` turns the last frame into JPEG with the runtime's own encoder and posts shutter and compressed-image callbacks.
 - An app that declares `CAMERA` gets the normal permission question on a computer with a camera. A computer without a camera does not ask.
+- On Windows, Media Foundation Source Reader streams NV12, YUY2 or RGB32 frames, converts them to NV21 and feeds the same Camera1 path. The `CAMERA` permission question follows the shared Android path; the Windows camera code is type-checked against the Windows target but not yet run on a real Windows camera.
 - In the browser, `getUserMedia` frames are drawn to a canvas, converted to NV21 and fed to the same Camera1 path. The browser asks for camera permission; HTTPS or localhost is required, and some browsers wait for a click or tap before asking.
 
-Camera2, CameraX, preview frame callbacks and video recording are not implemented yet. Windows camera capture is also still open; the browser camera path is compiled and syntax-checked but not yet run interactively.
+Camera2, CameraX, preview frame callbacks and video recording are not implemented yet. The Windows and browser camera paths are compiled but still need live hardware/browser verification.
 
 ### Developer commands
 
@@ -194,7 +195,7 @@ Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web 
 
 Upstream Tinydroid tried 368 free apps from F-Droid: 169 do what they are for (152 outright and 17 with limits), 179 start but mostly want an account, a server or a second device before they show more, and 20 do not work. [The upstream list](docs/apps.md)
 
-Not there: Camera2 and CameraX, video recording, sensors, Bluetooth, NFC, USB, telephone, Google Play and everything that needs it, and 32-bit libraries. Microphone capture is on Linux, Windows and in the browser. Camera capture is Linux Camera1 and newly wired browser Camera1; Windows camera is not there yet. Location uses a configured fix on Linux and Windows, or the browser's geolocation in the page. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
+Not there: Camera2 and CameraX, video recording, sensors, Bluetooth, NFC, USB, telephone, Google Play and everything that needs it, and 32-bit libraries. Microphone capture is on Linux, Windows and in the browser. Camera capture is Linux Camera1 and wired for Windows Media Foundation and browser Camera1; Windows and browser runtime camera verification is still pending. Location uses a configured fix on Linux and Windows, or the browser's geolocation in the page. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
 
 ## One device per computer
 
