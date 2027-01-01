@@ -120,7 +120,7 @@ struct Reel { film: Film, end: i64, at: i64 }
 struct Whole { d: std::sync::Arc<Vec<u8>>, w: i32, h: i32 }
 /// For each part the whole picture has to be decoded, and the parts come in a row: the last one is kept until nobody has wanted a part of it for a while.
 pub struct Look { of: i64, sample: i32, b: Rc<Bmp>, at: u64 }
-fn keep_limit() -> usize { (crate::gfx::paint::BUDGET.load(std::sync::atomic::Ordering::Relaxed) / 8).clamp(4 << 20, 16 << 20) }
+fn keep_limit() -> usize { const KEEP: usize = 32 << 20; KEEP }
 const WHILE: u64 = 2_000_000_000;
 /// Returns how soon it wants to look again.
 pub fn rest(vm: &mut Vm, now: u64) -> u64 { match &vm.ext.fw.look { Some(l) if now < l.at + WHILE => l.at + WHILE - now, Some(_) => { vm.ext.fw.look = None; u64::MAX } None => u64::MAX } }
