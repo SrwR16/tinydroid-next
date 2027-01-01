@@ -74,7 +74,7 @@ def collect(tag, version, prev):
 
 def release_reference():
     """Read the stable release banner and extract identity facts for the AI prompt."""
-    path = Path(__file__).resolve().parent.parent / "assets" / "release-note.svg"
+    path = Path(__file__).resolve().parent.parent / "assets" / "releases" / "release-note.svg"
     if not path.is_file():
         return ""
     svg = path.read_text(encoding="utf-8")
@@ -99,7 +99,7 @@ def release_reference():
 def build_prompt(commits, stat, areas, existing, prev, tag, version, reference=""):
     lines = [f"- {c['sha']} {c['subject']}" + (f"\n  {c['body']}" if c["body"] else "") for c in commits]
     changes = "\n".join(lines) or "- No commits found."
-    identity = f"\nIdentity reference from assets/release-note.svg:\n{reference}\n" if reference else ""
+    identity = f"\nIdentity reference from assets/releases/release-note.svg:\n{reference}\n" if reference else ""
     return f"""Write release notes for {PROJECT} {version} ({tag}).
 {identity}
 Use the identity reference only for product name, tagline, platform naming, and tone.
@@ -225,18 +225,70 @@ def clean_body(body):
     return body
 
 
+def extract_highlights(body):
+    highlights = []
+
+    def add(text):
+        text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+        text = text.replace("**", "").replace("__", "").replace("`", "").strip()
+        if text and not any(text.lower() == h.lower() for h in highlights):
+            highlights.append(text)
+
+    for heading in ["Highlights", "Fixes", "Updates", "Changes"]:
+        match = re.search(rf"(?ms)^## {heading}\s*\n(.*?)(?=^## |\Z)", body)
+        if not match:
+            continue
+        for line in match.group(1).splitlines():
+            bullet = re.match(r"\s*[-*]\s+(.+)", line)
+            if bullet:
+                add(bullet.group(1))
+            if len(highlights) >= 3:
+                break
+        if len(highlights) >= 3:
+            break
+    if len(highlights) < 3:
+        summary = re.search(r"(?ms)^## Summary\s*\n(.*?)(?=^## |\Z)", body)
+        if summary:
+            for sentence in re.split(r"(?<=[.!?])\s+", " ".join(summary.group(1).split())):
+                if len(sentence.strip()) > 20:
+                    add(sentence.strip())
+                if len(highlights) >= 3:
+                    break
+    return highlights[:3]
+
+
+def drop_section(body, heading):
+    body = re.sub(rf"(?ms)^## {re.escape(heading)}\s*\n.*?(?=^## |\Z)", "", body)
+    return re.sub(r"\n{3,}", "\n\n", body).strip()
+
+
+def raw_url(rel_path, ref, tag):
+    ref = ref or git("rev-parse", "HEAD") or tag
+    return f"https://raw.githubusercontent.com/{REPO}/{ref}/{rel_path}"
+
+
+def asset_buttons(tag, version, ref):
+    base = f"{REPO_URL}/releases/download/{tag}"
+    win = raw_url("assets/releases/btn-windows.svg", ref, tag)
+    lin = raw_url("assets/releases/btn-linux.svg", ref, tag)
+    return "\n".join([
+        '<p align="center">',
+        f'  <a href="{base}/tinydroid-v{version}.zip"><img src="{win}" alt="Download for Windows 64-bit" height="52"></a>',
+        f'  <a href="{base}/tinydroid-v{version}-linux-x86_64.tar.xz"><img src="{lin}" alt="Download for Linux x86-64" height="52"></a>',
+        '</p>',
+    ])
+
+
 def asset_table(tag, version):
     base = f"{REPO_URL}/releases/download/{tag}"
     rows = [
-        (f"tinydroid-v{version}.zip", "Windows 64-bit package"),
-        (f"tinydroid-v{version}-linux-x86_64.tar.xz", "Linux x86-64 package"),
         (f"tinydroid-v{version}.exe", "Windows program-only update asset"),
         (f"tinydroid-v{version}-linux-x86_64", "Linux program-only update asset"),
         ("update.json", "Signed updater manifest"),
         ("update.json.sig", "Ed25519 signature for the updater manifest"),
         ("SHA256SUMS", "SHA-256 checksums for the release files"),
     ]
-    out = ["| Asset | Purpose |", "| --- | --- |"]
+    out = ["| Also available | Purpose |", "| --- | --- |"]
     for name, purpose in rows:
         out.append(f"| [`{name}`]({base}/{name}) | {purpose} |")
     return "\n".join(out)
@@ -244,7 +296,7 @@ def asset_table(tag, version):
 
 def hero_url(tag, ref=""):
     root = Path(__file__).resolve().parent.parent
-    banner = root / "assets" / "release-note.svg"
+    banner = root / "assets" / "releases" / "release-note.svg"
     if banner.is_file():
         asset = banner
     else:
@@ -252,13 +304,22 @@ def hero_url(tag, ref=""):
         if not candidates:
             return ""
         asset = candidates[-1]
-    # Pin the image to a commit so it works while the release is still a draft.
-    ref = ref or git("rev-parse", "HEAD") or tag
-    return f"https://raw.githubusercontent.com/{REPO}/{ref}/{asset.relative_to(root).as_posix()}"
+    return raw_url(asset.relative_to(root).as_posix(), ref, tag)
+
+
+def highlights_url(tag, ref=""):
+    root = Path(__file__).resolve().parent.parent
+    path = root / "assets" / "releases" / "release-highlights.svg"
+    if not path.is_file():
+        return ""
+    return raw_url(path.relative_to(root).as_posix(), ref, tag)
 
 
 def render(tag, version, body, ref=""):
     hero = hero_url(tag, ref)
+    highlights = highlights_url(tag, ref)
+    if highlights:
+        body = drop_section(body, "Highlights")
     badges = [
         f'<img src="https://img.shields.io/badge/version-{version}-4f7cff?style=flat-square" alt="Version {version}">',
         '<img src="https://img.shields.io/badge/Android-11%20API%2030-16c8bc?style=flat-square" alt="Android 11 API 30">',
@@ -273,7 +334,15 @@ def render(tag, version, body, ref=""):
             "",
         ]
     out += ['<p align="center">', "  " + "\n  ".join(badges), '</p>', ""]
-    out += [body.strip(), "", "## Downloads", "", asset_table(tag, version), ""]
+    if highlights:
+        out += [
+            '<p align="center">',
+            f'  <img src="{highlights}" alt="TinyDroid-Next {version} highlights" width="100%">',
+            '</p>',
+            "",
+        ]
+    out += [body.strip(), "", "## Downloads", "", asset_buttons(tag, version, ref), "", asset_table(tag, version), ""]
+    verify = raw_url("assets/releases/verification.svg", ref, tag)
     out += [
         "## Install or update",
         "",
@@ -282,6 +351,10 @@ def render(tag, version, body, ref=""):
         "- **In the app:** open Home screen, then Settings, then Updates to check, install, or roll back a signed release.",
         "",
         "## Verification",
+        "",
+        '<p align="center">',
+        f'  <img src="{verify}" alt="Verification chain: signed manifest, Ed25519 signature, SHA-256 checksums, Windows check" width="100%">',
+        '</p>',
         "",
         "Release `update.json` is Ed25519 signed and verified against the pinned public key in the program before the updater parses it. Program binaries are not Authenticode code-signed. Verify downloads with `Get-FileHash` or `certutil` on Windows, or `sha256sum -c SHA256SUMS` on Linux.",
     ]
@@ -293,43 +366,67 @@ def main():
     ap.add_argument("--tag", required=True)
     ap.add_argument("--version", required=True)
     ap.add_argument("--previous", default="")
-    ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--ref", default="", help="Git commit or tag used for the banner image URL")
+    ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--ref", default="", help="Git commit or tag used for image URLs")
     ap.add_argument("--use-ai", action="store_true")
+    ap.add_argument("--body-out", type=Path, default=None, help="Write the generated body without fixed sections")
+    ap.add_argument("--body-in", type=Path, default=None, help="Render final notes from a saved body")
+    ap.add_argument("--highlights-out", type=Path, default=None, help="Write up to three highlights as JSON")
     args = ap.parse_args()
-    prev = args.previous or previous_tag(args.tag)
-    commits, stat, areas, existing = collect(args.tag, args.version, prev)
-    body = None
-    if args.use_ai:
-        prompt = build_prompt(commits, stat, areas, existing, prev, args.tag, args.version, release_reference())
-        if api_key():
-            for model in models():
+    if not args.out and not args.body_out:
+        ap.error("give --out or --body-out")
+
+    if args.body_in:
+        body = clean_body(args.body_in.read_text(encoding="utf-8"))
+    else:
+        prev = args.previous or previous_tag(args.tag)
+        commits, stat, areas, existing = collect(args.tag, args.version, prev)
+        body = None
+        if args.use_ai:
+            prompt = build_prompt(commits, stat, areas, existing, prev, args.tag, args.version, release_reference())
+            if api_key():
+                for model in models():
+                    try:
+                        body = call_openai(prompt, model)
+                    except Exception as e:
+                        print(f"releasenotes: model {model} failed: {e}", file=sys.stderr)
+                        body = None
+                        continue
+                    if body:
+                        print(f"releasenotes: generated with {api_base()} model {model}")
+                        break
+            elif os.environ.get("ANTHROPIC_API_KEY"):
                 try:
-                    body = call_openai(prompt, model)
+                    body = call_anthropic(prompt)
                 except Exception as e:
-                    print(f"releasenotes: model {model} failed: {e}", file=sys.stderr)
+                    print(f"releasenotes: Anthropic request failed, using fallback: {e}", file=sys.stderr)
                     body = None
-                    continue
                 if body:
-                    print(f"releasenotes: generated with {api_base()} model {model}")
-                    break
-        elif os.environ.get("ANTHROPIC_API_KEY"):
-            try:
-                body = call_anthropic(prompt)
-            except Exception as e:
-                print(f"releasenotes: Anthropic request failed, using fallback: {e}", file=sys.stderr)
-                body = None
-            if body:
-                print("releasenotes: generated with Anthropic")
-        else:
-            print("releasenotes: no AI key configured, using fallback", file=sys.stderr)
-    if not body:
-        body = fallback_body(args.tag, args.version, prev, commits, existing)
-        print("releasenotes: generated fallback notes", file=sys.stderr)
-    notes = render(args.tag, args.version, clean_body(body), args.ref)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(notes, encoding="utf-8")
-    print(args.out)
+                    print("releasenotes: generated with Anthropic")
+            else:
+                print("releasenotes: no AI key configured, using fallback", file=sys.stderr)
+        if not body:
+            body = fallback_body(args.tag, args.version, prev, commits, existing)
+            print("releasenotes: generated fallback notes", file=sys.stderr)
+        body = clean_body(body)
+        if args.highlights_out:
+            highlights = extract_highlights(body)
+            if not highlights:
+                highlights = [f"TinyDroid-Next {args.version} release"]
+            args.highlights_out.parent.mkdir(parents=True, exist_ok=True)
+            args.highlights_out.write_text(json.dumps(highlights, ensure_ascii=False, indent=2), encoding="utf-8")
+            print(args.highlights_out)
+        if args.body_out:
+            body = drop_section(body, "Highlights")
+            args.body_out.parent.mkdir(parents=True, exist_ok=True)
+            args.body_out.write_text(body.strip() + "\n", encoding="utf-8")
+            print(args.body_out)
+
+    if args.out:
+        notes = render(args.tag, args.version, body, args.ref)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(notes, encoding="utf-8")
+        print(args.out)
 
 
 if __name__ == "__main__":
