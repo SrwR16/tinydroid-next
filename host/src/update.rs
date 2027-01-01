@@ -352,6 +352,23 @@ fn fail(dir: &Path, msg: impl AsRef<str>) -> i32 {
     1
 }
 
+/// Start a freshly replaced program. Linux can report ETXTBSY for a moment after a write;
+/// Windows can report a sharing violation while a scanner is still looking at the file.
+fn spawn_program(target: &str, args: &[&str]) -> std::io::Result<std::process::Child> {
+    let mut last = None;
+    for i in 0..50 {
+        match std::process::Command::new(target).args(args).spawn() {
+            Ok(c) => return Ok(c),
+            Err(e) => {
+                let retry = e.raw_os_error() == Some(26) || (cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)));
+                if !retry || i == 49 { return Err(e); }
+                last = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+    }
+    Err(last.unwrap())
+}
 fn helper_name() -> &'static str { if cfg!(windows) { "helper.exe" } else { "helper" } }
 #[cfg(unix)]
 fn set_executable(p: &Path) -> Result<(), String> {
@@ -444,7 +461,7 @@ pub fn apply_helper(args: &[String]) -> i32 {
         let _ = std::fs::remove_file(&boot);
         return fail(format!("cannot put the new program in place: {e}"));
     }
-    let mut child = match std::process::Command::new(target).args(&launch).spawn() {
+    let mut child = match spawn_program(target, &launch) {
         Ok(c) => c,
         Err(e) => {
             let _ = put_file(&prev, Path::new(target));
@@ -480,7 +497,7 @@ pub fn apply_helper(args: &[String]) -> i32 {
     if let Err(e) = put_file(&prev, Path::new(target)) {
         return fail(format!("the new program did not start, and the old program could not be restored: {e}"));
     }
-    let _ = std::process::Command::new(target).args(&launch).spawn();
+    let _ = spawn_program(target, &launch);
     fail("the new program did not start; the previous program was restored".into())
 }
 
@@ -512,7 +529,7 @@ pub fn rollback_helper(args: &[String]) -> i32 {
         let _ = std::fs::remove_file(&boot);
         return fail(format!("cannot restore the previous program: {e}"));
     }
-    let mut child = match std::process::Command::new(target).args(&launch).spawn() {
+    let mut child = match spawn_program(target, &launch) {
         Ok(c) => c,
         Err(e) => {
             let _ = put_file(Path::new(target), &prev);
