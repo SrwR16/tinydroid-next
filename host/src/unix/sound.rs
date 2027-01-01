@@ -3,7 +3,7 @@ use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
 use std::time::{Duration, Instant};
 type P = *mut c_void;
 type Hush = unsafe extern "C" fn(*const c_char, c_int, *const c_char, c_int, *const c_char, ...);
-struct Alsa { open: unsafe extern "C" fn(*mut P, *const c_char, c_int, c_int) -> c_int, set: unsafe extern "C" fn(P, c_int, c_int, c_uint, c_uint, c_int, c_uint) -> c_int, write: unsafe extern "C" fn(P, *const i16, c_ulong) -> c_long, read: unsafe extern "C" fn(P, *mut i16, c_ulong) -> c_long, mend: unsafe extern "C" fn(P, c_int, c_int) -> c_int, close: unsafe extern "C" fn(P) -> c_int }
+struct Alsa { open: unsafe extern "C" fn(*mut P, *const c_char, c_int, c_int) -> c_int, set: unsafe extern "C" fn(P, c_int, c_int, c_uint, c_uint, c_int, c_uint) -> c_int, avail: unsafe extern "C" fn(P) -> c_long, write: unsafe extern "C" fn(P, *const i16, c_ulong) -> c_long, read: unsafe extern "C" fn(P, *mut i16, c_ulong) -> c_long, mend: unsafe extern "C" fn(P, c_int, c_int) -> c_int, close: unsafe extern "C" fn(P) -> c_int }
 /// So much may wait, 0.4 s: more would be heard too late
 const MOST: usize = 48_000 * 2 * 4 / 10;
 #[derive(Default)]
@@ -16,7 +16,7 @@ fn load() -> Option<Alsa> {
         let f = |n: &std::ffi::CStr| Some(libc::dlsym(l, n.as_ptr())).filter(|p| !p.is_null());
         // it writes its complaints to the terminal otherwise
         if let Some(h) = f(c"snd_lib_error_set_handler") { let h: unsafe extern "C" fn(Option<Hush>) -> c_int = std::mem::transmute(h); h(Some(std::mem::transmute::<*const (), Hush>(hush as *const ()))); }
-        Some(Alsa { open: std::mem::transmute(f(c"snd_pcm_open")?), set: std::mem::transmute(f(c"snd_pcm_set_params")?), write: std::mem::transmute(f(c"snd_pcm_writei")?), read: std::mem::transmute(f(c"snd_pcm_readi")?), mend: std::mem::transmute(f(c"snd_pcm_recover")?), close: std::mem::transmute(f(c"snd_pcm_close")?) })
+        Some(Alsa { open: std::mem::transmute(f(c"snd_pcm_open")?), set: std::mem::transmute(f(c"snd_pcm_set_params")?), avail: std::mem::transmute(f(c"snd_pcm_avail_update")?), write: std::mem::transmute(f(c"snd_pcm_writei")?), read: std::mem::transmute(f(c"snd_pcm_readi")?), mend: std::mem::transmute(f(c"snd_pcm_recover")?), close: std::mem::transmute(f(c"snd_pcm_close")?) })
     }
 }
 impl Speaker {
@@ -86,7 +86,18 @@ impl Mic {
         let ch = self.ch.max(1) as usize;
         let frames = out.len() / ch;
         if frames == 0 { return 0; }
-        let r = unsafe { (a.read)(self.p as P, out.as_mut_ptr(), frames as c_ulong) };
+        // Only ask for samples that ALSA says are ready: some default plugins wait inside readi even when O_NONBLOCK is set.
+        let avail = unsafe { (a.avail)(self.p as P) };
+        if avail <= 0 {
+            if avail == -11 || avail == 0 { return 0; }
+            if avail == -4 || avail == -32 || avail == -86 {
+                if unsafe { (a.mend)(self.p as P, avail as c_int, 1) } >= 0 { return 0; }
+            }
+            self.close();
+            return 0;
+        }
+        let want = frames.min(avail as usize).max(1);
+        let r = unsafe { (a.read)(self.p as P, out.as_mut_ptr(), want as c_ulong) };
         if r > 0 { return r as usize * ch; }
         if r == -11 || r == 0 { return 0; } // EAGAIN
         // EINTR, EPIPE, ESTRPIPE: let the library put the stream back in order. Anything else: there is no microphone any more.
