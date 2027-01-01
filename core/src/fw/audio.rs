@@ -529,6 +529,7 @@ fn read_into(vm: &mut Vm, a: A, dst: Dst, block: bool, total_frames: usize) -> N
         if block { th.nstate = 0; th.saved = 0; th.wseq = 0; th.wake_at = u64::MAX; }
         return Ok(out);
     }
+    let mut turn = 0usize;
     loop {
         let remaining = total_frames - done;
         if remaining == 0 { break; }
@@ -544,7 +545,13 @@ fn read_into(vm: &mut Vm, a: A, dst: Dst, block: bool, total_frames: usize) -> N
         if frames > 0 {
             write_frames(vm, &dst, ch, fmt, done, frames, &tmp[..frames * ch]);
             done += frames;
+            turn += frames;
             if block { th.saved = done as u32; }
+            // Let the UI and other app threads run between large blocking-read chunks.
+            if block && turn >= 4096 && done < total_frames {
+                th.wake_at = vm.host.now();
+                return Err(Trap::Block(Wait::Sleep));
+            }
             let (peer, ev, n) = {
                 let mut r = rec.borrow_mut();
                 let p0 = r.pos;
