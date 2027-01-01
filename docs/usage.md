@@ -64,7 +64,7 @@ The same runtime also exists as WebAssembly. It interprets all code, so it is mu
 
 Native libraries of an app have to be there for arm64-v8a. Apps without native code always fit.
 
-An app comes in through the window, through `adb install`, or from a store inside the device. [F-Droid](https://f-droid.org) works: download its APK and install it like any other. Apps that install or remove others always ask you first.
+An app comes in through the window, through `adb install`, or from a store inside the device. [F-Droid](https://f-droid.org) works: download its APK and install it like any other. Apps that install or remove others always ask you first. An app whose minimum SDK is newer than Android 11 is refused with `INSTALL_FAILED_OLDER_SDK` instead of being installed and crashing later.
 
 Of an app that consists of several APKs, only the parts for the processor, the density and the languages of the device are installed. OBB files go to `Android/obb`. An update keeps the data of an app if both versions are signed with the same key.
 
