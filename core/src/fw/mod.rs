@@ -3,6 +3,7 @@
 pub mod anim;
 pub mod assets;
 pub mod audio;
+pub mod bluetooth;
 pub mod camera;
 pub mod bits;
 pub mod codec;
@@ -111,6 +112,7 @@ pub fn register(n: &mut Nats) {
     anim::register(n);
     input::register(n);
     audio::register(n);
+    bluetooth::register(n);
     camera::register(n);
     tunes::register(n);
     codec::register(n);

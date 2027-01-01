@@ -90,6 +90,7 @@ public final class Services {
             case "search": return Sys.implement(Extra.Search.class);
             case "jobscheduler": return Jobs.get();
             case "wifi": return Sys.implement(Radio.Wifi.class);
+            case "bluetooth_manager": return Bluetooth.available() ? Sys.implement(Bluetooth.Manager.class) : null;
             case "isub": return Sys.implement(Radio.Card.class);
             case "netstats": return Sys.implement(Radio.Traffic.class);
             case "servicediscovery": return Sys.implement(Radio.Near.class);

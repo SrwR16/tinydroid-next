@@ -292,6 +292,12 @@ pub struct Known {
 /// pixel, the first one red, or blue if `turned`.
 #[derive(Clone, Copy)]
 pub struct Sheets { pub to: *mut u8, pub last: Option<*const u8>, pub stride: usize, pub turned: bool }
+/// The Bluetooth adapter of the computer: address, name, and whether it is powered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BtAdapter { pub address: String, pub name: String, pub powered: bool }
+/// A Bluetooth device known to the adapter: address, name, class of device, type (0 unknown), bonded, RSSI if seen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BtDevice { pub address: String, pub name: String, pub class: i32, pub kind: i32, pub bonded: bool, pub rssi: Option<i16> }
 pub trait Host {
     fn now(&self) -> u64; // monotonic nanoseconds
     fn wall_ms(&self) -> i64;
@@ -415,6 +421,22 @@ pub trait Host {
     fn net_belled(&mut self) -> bool { false }
     /// Has something happened to any of them since the last question?
     fn net_rang(&mut self) -> bool { false }
+    /// The Bluetooth adapter of this computer, if it has one.
+    fn bluetooth(&mut self) -> Option<BtAdapter> { None }
+    /// Turn the Bluetooth adapter on or off. False if there is none or it refused.
+    fn bluetooth_power(&mut self, _on: bool) -> bool { false }
+    /// Rename the Bluetooth adapter. False if there is none or it refused.
+    fn bluetooth_name(&mut self, _name: &str) -> bool { false }
+    /// Devices bonded to the adapter.
+    fn bluetooth_bonded(&mut self) -> Vec<BtDevice> { Vec::new() }
+    /// Start or stop discovery. False if there is no powered adapter or it refused.
+    fn bluetooth_discover(&mut self, _on: bool) -> bool { false }
+    /// Whether discovery is running.
+    fn bluetooth_discovering(&mut self) -> bool { false }
+    /// Devices seen during discovery since the last call.
+    fn bluetooth_found(&mut self) -> Vec<BtDevice> { Vec::new() }
+    /// What the adapter knows about one device by its address.
+    fn bluetooth_device(&mut self, _address: &str) -> Option<BtDevice> { None }
 }
 
 /// A program to start: its file, its folder, arguments, environment, places in the files that have another name (two each: name, place), and archives with the folders in

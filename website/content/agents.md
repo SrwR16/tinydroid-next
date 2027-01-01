@@ -111,7 +111,7 @@ If you have started the device in the background, end that process and no other.
 ## What you cannot test here
 
 - Breakpoints: there is no debugger (JDWP).
-- Camera, microphone, location, sensors, Bluetooth and NFC.
+- Sensors and NFC. Camera, microphone, location and Bluetooth depend on the hardware and permissions of the host; Bluetooth has no pairing, connections, profiles or LE.
 - Work in the background: jobs and alarms run only while their app is open.
 - Anything with Google Play Services.
 
