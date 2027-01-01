@@ -14,9 +14,8 @@
       <circle cx="78" cy="94" r="14" fill="#2747FF"/>
       <text x="78" y="99" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#FFF7EA" text-anchor="middle">01</text>
       <line x1="102" y1="94" x2="156" y2="94" stroke="#2747FF" stroke-opacity="0.35" stroke-width="2"/>
-      <text x="64" y="130" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#15120E">MediaProjection consent flow and</text>
-      <text x="64" y="152" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#15120E">mirrored screen capture support</text>
-      <text x="64" y="174" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#15120E">added.</text>
+      <text x="64" y="130" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#15120E">Added MediaProjection consent and</text>
+      <text x="64" y="152" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#15120E">mirrored screen capture.</text>
     </g>
     <g>
       <rect x="424" y="62" width="352" height="170" rx="18" fill="#FFF7EA" stroke="#15120E" stroke-width="1.5"/>
@@ -31,8 +30,8 @@
       <circle cx="838" cy="94" r="14" fill="#2747FF"/>
       <text x="838" y="99" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#FFF7EA" text-anchor="middle">03</text>
       <line x1="862" y1="94" x2="916" y2="94" stroke="#2747FF" stroke-opacity="0.35" stroke-width="2"/>
-      <text x="824" y="130" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#15120E">Simple notifications now persist</text>
-      <text x="824" y="152" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#15120E">across app switches.</text>
+      <text x="824" y="130" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#15120E">Simple notifications persist across</text>
+      <text x="824" y="152" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#15120E">app switches.</text>
     </g>
   <rect x="1" y="1" width="1198" height="254" rx="21" fill="none" stroke="#15120E" stroke-opacity="0.08"/>
 </svg>
