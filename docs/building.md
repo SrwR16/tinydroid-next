@@ -146,15 +146,22 @@ Releases are built manually from GitHub Actions. The Test workflow also runs man
 
 ### Release notes
 
-`tools/releasenotes.py` collects commits since the previous tag, touched areas, diff stats, and any existing `docs/releases/<tag>.md`. When `publish` is enabled it can send a compact prompt to an AI API. Without a key or on dry runs it writes a deterministic changelog instead.
+`tools/releasenotes.py` collects commits since the previous tag, touched areas, diff stats, and any existing `docs/releases/<tag>.md`. When `publish` is enabled it sends a compact prompt to Token Harbor and writes the returned Markdown as the release message. Without a key, on dry runs, or when every configured model fails, it writes a deterministic changelog instead.
 
-Configure one provider with repository secrets and variables:
+Token Harbor is the default endpoint:
 
-- OpenAI-compatible APIs: add `AI_API_KEY` as a secret and set `AI_MODEL` as a repository variable. Optional `AI_API_BASE` defaults to `https://api.openai.com/v1`.
-- OpenRouter, Groq, or Gemini OpenAI-compatible endpoints: add `AI_API_KEY`, set `AI_API_BASE` to that provider's OpenAI-compatible URL, and set `AI_MODEL`.
-- Anthropic: add `ANTHROPIC_API_KEY` as a secret and optional `ANTHROPIC_MODEL` as a variable.
+    AI_API_BASE = https://tokenharbor.ai/v1
 
-The API is called once only for a real published manual release. Keys stay in secrets and are never printed. If the request fails, the release uses the fallback changelog instead of blocking publication.
+Add the Token Harbor key as a repository secret named `AI_API_KEY` or `TOKENHARBOR_API_KEY`. The default model order is:
+
+    deepseek-v4.1-flash:free
+    mimo-v2.6-flash:free
+
+Override the order with the repository variable `AI_MODELS` as a comma-separated list, or set `AI_MODEL` to one model. If a model is removed or rejected, the script logs that model and tries the next one. If all configured models fail, the release still publishes with the fallback changelog, so a provider outage does not block a release.
+
+Anthropic is also supported with the `ANTHROPIC_API_KEY` secret and optional `ANTHROPIC_MODEL` variable. Keys stay in secrets and are never printed.
+
+If a workflow is canceled while a draft release exists, the next run removes stale draft releases and temporary tags before calculating the next version. Published releases are never removed.
 
 `tools/release.sh OUT` makes the same files on a computer of your own. Try them, and publish them with GitHub's tool:
 

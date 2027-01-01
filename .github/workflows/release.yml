@@ -39,13 +39,23 @@ jobs:
       - id: version
         run: |
           git fetch --tags --force
+          # Clear drafts left by a canceled or failed run so a retry works.
+          gh release list --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName' | while IFS= read -r d; do
+            [ -n "$d" ] || continue
+            echo "Removing stale draft release $d"
+            gh release delete "$d" --yes > /dev/null 2>&1 || true
+            if [ "$GITHUB_REF_TYPE" != tag ]; then
+              gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$d" > /dev/null 2>&1 || true
+            fi
+          done
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             tag="$GITHUB_REF_NAME"
             version="${tag#v}"
             current=v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
             [ "$tag" = "$current" ] || { echo "The tag has to be the version in host/Cargo.toml, $current."; exit 1; }
           else
-            latest=$(git tag --list 'v*' --sort=-v:refname | head -1)
+            latest=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+            [ -n "$latest" ] || latest=$(git tag --list 'v*' --sort=-v:refname | head -1)
             latest=${latest:-v0.0.0}
             v=${latest#v}
             IFS=. read -r major minor patch <<< "$v"
@@ -137,9 +147,11 @@ jobs:
       - name: generate release notes
         env:
           AI_API_KEY: "${{ secrets.AI_API_KEY }}"
+          TOKENHARBOR_API_KEY: "${{ secrets.TOKENHARBOR_API_KEY }}"
           OPENAI_API_KEY: "${{ secrets.OPENAI_API_KEY }}"
           AI_API_BASE: "${{ vars.AI_API_BASE }}"
           AI_MODEL: "${{ vars.AI_MODEL }}"
+          AI_MODELS: "${{ vars.AI_MODELS }}"
           ANTHROPIC_API_KEY: "${{ secrets.ANTHROPIC_API_KEY }}"
           ANTHROPIC_MODEL: "${{ vars.ANTHROPIC_MODEL }}"
         run: |

@@ -90,10 +90,36 @@ Write clear Markdown for the GitHub release body. Rules:
 """
 
 
-def call_openai(prompt):
-    base = (os.environ.get("AI_API_BASE") or os.environ.get("OPENAI_BASE_URL") or os.environ.get("OPENAI_API_BASE") or "https://api.openai.com/v1").rstrip("/")
-    model = os.environ.get("AI_MODEL", "gpt-4.1-mini")
-    key = os.environ.get("AI_API_KEY") or os.environ.get("OPENAI_API_KEY")
+DEFAULT_BASE = "https://tokenharbor.ai/v1"
+DEFAULT_MODELS = ["deepseek-v4.1-flash:free", "mimo-v2.6-flash:free"]
+
+
+def api_key():
+    return os.environ.get("AI_API_KEY") or os.environ.get("TOKENHARBOR_API_KEY") or os.environ.get("OPENAI_API_KEY")
+
+
+def api_base():
+    return (os.environ.get("AI_API_BASE") or os.environ.get("OPENAI_BASE_URL") or os.environ.get("OPENAI_API_BASE") or DEFAULT_BASE).rstrip("/")
+
+
+def models():
+    raw = []
+    if os.environ.get("AI_MODEL", "").strip():
+        raw.append(os.environ["AI_MODEL"].strip())
+    if os.environ.get("AI_MODELS", "").strip():
+        raw.extend(x.strip() for x in os.environ["AI_MODELS"].split(",") if x.strip())
+    if not raw:
+        raw = list(DEFAULT_MODELS)
+    out = []
+    for m in raw:
+        if m not in out:
+            out.append(m)
+    return out
+
+
+def call_openai(prompt, model):
+    base = api_base()
+    key = api_key()
     if not key:
         return None
     body = json.dumps({
@@ -179,18 +205,27 @@ def main():
     notes = None
     if args.use_ai:
         prompt = build_prompt(commits, stat, areas, existing, prev, args.tag, args.version)
-        try:
-            if os.environ.get("AI_API_KEY") or os.environ.get("OPENAI_API_KEY"):
-                notes = call_openai(prompt)
-                source = "openai-compatible"
-            elif os.environ.get("ANTHROPIC_API_KEY"):
+        if api_key():
+            for model in models():
+                try:
+                    notes = call_openai(prompt, model)
+                except Exception as e:
+                    print(f"releasenotes: model {model} failed: {e}", file=sys.stderr)
+                    notes = None
+                    continue
+                if notes:
+                    print(f"releasenotes: generated with {api_base()} model {model}")
+                    break
+        elif os.environ.get("ANTHROPIC_API_KEY"):
+            try:
                 notes = call_anthropic(prompt)
-                source = "anthropic"
-        except Exception as e:
-            print(f"releasenotes: AI request failed, using fallback: {e}", file=sys.stderr)
-            notes = None
-        if notes:
-            print(f"releasenotes: generated with {source}")
+            except Exception as e:
+                print(f"releasenotes: Anthropic request failed, using fallback: {e}", file=sys.stderr)
+                notes = None
+            if notes:
+                print("releasenotes: generated with Anthropic")
+        else:
+            print("releasenotes: no AI key configured, using fallback", file=sys.stderr)
     if not notes:
         notes = fallback(args.tag, args.version, prev, commits, stat, existing)
         print("releasenotes: generated fallback notes")
