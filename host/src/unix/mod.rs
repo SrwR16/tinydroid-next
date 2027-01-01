@@ -16,6 +16,7 @@ pub mod screen;
 pub mod sock;
 #[cfg(target_os = "linux")]
 pub mod sound;
+pub mod wifi;
 #[cfg(target_os = "linux")]
 mod window;
 #[cfg(target_os = "linux")]

@@ -298,6 +298,26 @@ pub struct BtAdapter { pub address: String, pub name: String, pub powered: bool 
 /// A Bluetooth device known to the adapter: address, name, class of device, type (0 unknown), bonded, RSSI if seen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BtDevice { pub address: String, pub name: String, pub class: i32, pub kind: i32, pub bonded: bool, pub rssi: Option<i16> }
+/// The host's wireless link. SSID is raw bytes, as 802.11 has it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WifiLink {
+    pub interface: String,
+    pub up: bool,
+    pub ssid: Vec<u8>,
+    pub bssid: Option<[u8; 6]>,
+    pub rssi: Option<i32>,
+    pub frequency: Option<u32>,
+    pub link_speed: Option<u32>,
+}
+/// One network from a scan of the host's wireless interface.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WifiScan {
+    pub ssid: Vec<u8>,
+    pub bssid: [u8; 6],
+    pub frequency: u32,
+    pub rssi: i32,
+    pub capabilities: String,
+}
 pub trait Host {
     fn now(&self) -> u64; // monotonic nanoseconds
     fn wall_ms(&self) -> i64;
@@ -374,6 +394,12 @@ pub trait Host {
     fn camera_read(&mut self, _out: &mut [u8]) -> usize { 0 }
     /// Close the camera.
     fn camera_close(&mut self) {}
+    /// The host's wireless interface, when it has one.
+    fn wifi(&self) -> Option<WifiLink> { None }
+    /// Ask the host to start a scan of its wireless interface. False: none, or it refused.
+    fn wifi_scan_trigger(&mut self) -> bool { false }
+    /// Networks from the last scan of the host's wireless interface.
+    fn wifi_scan(&mut self) -> Vec<WifiScan> { Vec::new() }
     /// The browser of this computer shows web pages (fw/web.rs, tinydroid.WebEngine): a line that says what is wanted. False: there is none.
     fn web(&mut self, _cmd: &str) -> bool { false }
     /// The next thing it has said: the number of a page, and a message of the DevTools protocol.

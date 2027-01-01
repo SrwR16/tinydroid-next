@@ -20,6 +20,7 @@ pub mod real;
 pub mod sock;
 pub mod sound;
 pub mod web;
+pub mod wifi;
 pub mod window;
 use api::*;
 use std::sync::atomic::*;
