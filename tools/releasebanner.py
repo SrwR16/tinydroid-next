@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Generate a compact animated release banner matching the TinyDroid-Next README."""
+"""Generate the stable animated release banner used by release notes.
+
+Writes assets/release-note.svg. Only the version tag changes between releases;
+the layout, mascot, palette, and wording stay the same.
+"""
 import argparse
 from html import escape
 from pathlib import Path
@@ -92,7 +96,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", required=True)
     ap.add_argument("--tag", default="")
-    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--out", type=Path, default=Path("assets/release-note.svg"))
     args = ap.parse_args()
     tag = args.tag or f"v{args.version}"
     svg = TEMPLATE.format(version=escape(args.version), tag=escape(tag))

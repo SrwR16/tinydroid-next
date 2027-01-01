@@ -6,6 +6,7 @@ mimo-v2.6-flash:free. Falls back to a deterministic changelog if no key is set,
 the release is a dry run, or every configured model fails.
 """
 import argparse
+import html
 import json
 import os
 import re
@@ -71,10 +72,38 @@ def collect(tag, version, prev):
     return commits, stat, areas, existing
 
 
-def build_prompt(commits, stat, areas, existing, prev, tag, version):
+def release_reference():
+    """Read the stable release banner and extract identity facts for the AI prompt."""
+    path = Path(__file__).resolve().parent.parent / "assets" / "release-note.svg"
+    if not path.is_file():
+        return ""
+    svg = path.read_text(encoding="utf-8")
+    title = re.search(r"<title[^>]*>(.*?)</title>", svg, re.S)
+    desc = re.search(r"<desc[^>]*>(.*?)</desc>", svg, re.S)
+    colors = []
+    for color in re.findall(r"#[0-9A-Fa-f]{6}", svg):
+        if color.upper() not in [c.upper() for c in colors]:
+            colors.append(color.upper())
+    important = [c for c in colors if c.upper() in ("#FFF7EA", "#2747FF", "#15120E")]
+    lines = []
+    if title:
+        lines.append(f"- Banner title: {html.unescape(title.group(1)).strip()}")
+    if desc:
+        lines.append(f"- Banner description: {html.unescape(desc.group(1)).strip()}")
+    if important:
+        lines.append(f"- Brand palette: {', '.join(important)}")
+    lines.append("- Product mascot: the blue Tinydroid blob in the logo")
+    return "\n".join(lines)
+
+
+def build_prompt(commits, stat, areas, existing, prev, tag, version, reference=""):
     lines = [f"- {c['sha']} {c['subject']}" + (f"\n  {c['body']}" if c["body"] else "") for c in commits]
     changes = "\n".join(lines) or "- No commits found."
+    identity = f"\nIdentity reference from assets/release-note.svg:\n{reference}\n" if reference else ""
     return f"""Write release notes for {PROJECT} {version} ({tag}).
+{identity}
+Use the identity reference only for product name, tagline, platform naming, and tone.
+Never output SVG, HTML, image links, banners, or design instructions.
 
 Repository: {REPO_URL}
 Previous release: {prev or "none"}
@@ -215,7 +244,7 @@ def asset_table(tag, version):
 
 def hero_url(tag, ref=""):
     root = Path(__file__).resolve().parent.parent
-    banner = root / "assets" / "releases" / f"{tag}.svg"
+    banner = root / "assets" / "release-note.svg"
     if banner.is_file():
         asset = banner
     else:
@@ -272,7 +301,7 @@ def main():
     commits, stat, areas, existing = collect(args.tag, args.version, prev)
     body = None
     if args.use_ai:
-        prompt = build_prompt(commits, stat, areas, existing, prev, args.tag, args.version)
+        prompt = build_prompt(commits, stat, areas, existing, prev, args.tag, args.version, release_reference())
         if api_key():
             for model in models():
                 try:
