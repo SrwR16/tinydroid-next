@@ -162,6 +162,8 @@ jobs:
       - run: TINYDROID_OWN=$PWD/target/own.zip cargo zigbuild --release -p tinydroid --no-default-features --features github --target x86_64-pc-windows-gnu
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: for-the-check, path: target/x86_64-pc-windows-gnu/release/tinydroid.exe, retention-days: 1, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: release-assets, path: out, retention-days: 1, if-no-files-found: error }
       - name: generate release banner and fixed release assets
         run: |
           rel="assets/releases/$TAG"
@@ -211,6 +213,8 @@ jobs:
           fi
           python3 tools/releasenotes.py "${args[@]}"
           cat "${{ runner.temp }}/notes.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: release-notes, path: '${{ runner.temp }}/notes.md', retention-days: 1, if-no-files-found: error }
       - name: create the draft release
         run: |
           notes="${{ runner.temp }}/notes.md"; [ -s "$notes" ] || { notes=$RUNNER_TEMP/notes; echo "TinyDroid-Next ${TAG#v}" > "$notes"; }
@@ -220,7 +224,7 @@ jobs:
     needs: [plan, packages]
     if: needs.plan.outputs.skip != 'true'
     uses: ./.github/workflows/windows.yml
-    with: { tag: '${{ needs.plan.outputs.tag }}', program: for-the-check }
+    with: { tag: '${{ needs.plan.outputs.tag }}', program: for-the-check, assets: release-assets }
 
   publish:
     needs: [plan, packages, windows]
@@ -230,7 +234,14 @@ jobs:
       TAG: ${{ needs.plan.outputs.tag }}
       TARGET: ${{ needs.packages.outputs.target }}
     steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release-assets, path: publish-assets }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release-notes, path: publish-notes }
       - run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --draft --target "$TARGET" --title "TinyDroid-Next ${TAG#v}" --notes-file publish-notes/notes.md publish-assets/*
+          fi
           if ! gh api "repos/$GH_REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
             gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$TARGET" > /dev/null
           fi
