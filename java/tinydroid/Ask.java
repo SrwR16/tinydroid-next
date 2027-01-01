@@ -76,7 +76,7 @@ public final class Ask extends Activity {
     /** What somebody has to be asked about; a group that the app has already grows without a question. */
     static ArrayList<Group> open(String[] names) {
         ArrayList<Group> l = new ArrayList<>();
-        if (names != null) for (Group g : GROUPS) for (String n : names) if (g.of(n) && Pm.get().app.requestedPermissions.contains(n) && !Pm.granted.contains(n)) { if (g.allowed()) g.allow(); else if (g.refused() < 2) l.add(g); break; }
+        if (names != null) for (Group g : GROUPS) for (String n : names) if (g.of(n) && g.wanted() && Pm.get().app.requestedPermissions.contains(n) && !Pm.granted.contains(n)) { if (g.allowed()) g.allow(); else if (g.refused() < 2) l.add(g); break; }
         return l;
     }
     static boolean explain(String perm) { for (Group g : GROUPS) if (g.of(perm)) return !Pm.granted.contains(perm) && g.refused() == 1; return false; }

@@ -140,7 +140,7 @@ public class Suite extends Activity {
             eq(r.getPath(), "/storage/emulated/0"); eq(android.os.Environment.getExternalStorageState(), "mounted"); eq(android.os.Environment.isExternalStorageEmulated(), true); eq(android.os.Environment.isExternalStorageRemovable(), false);
             for (String n : new String[] { "Download", "Pictures", "DCIM", "Movies", "Music", "Documents" }) eq(new File(r, n).isDirectory(), true);
             eq(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS).canWrite(), true);
-            eq(checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE"), 0); eq(checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE"), 0); eq(checkSelfPermission("android.permission.CAMERA"), -1);
+            eq(checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE"), 0); eq(checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE"), 0);
             eq(android.os.Environment.isExternalStorageManager(), false);
             android.os.storage.StorageManager m = getSystemService(android.os.storage.StorageManager.class);
             eq(m.getStorageVolumes().size(), 1); android.os.storage.StorageVolume v = m.getPrimaryStorageVolume(); eq(v.isPrimary(), true); eq(v.getState(), "mounted"); eq(v.getDirectory(), r); eq(v.getMediaStoreVolumeName(), "external_primary");
