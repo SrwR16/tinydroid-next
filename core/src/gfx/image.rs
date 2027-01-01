@@ -434,8 +434,9 @@ fn finished(d: &[u8]) -> bool {
 }
 /// Is there room for so many pixels? Nobody shows a picture that is larger than the app's memory budget.
 pub fn fits(w: i32, h: i32) -> bool {
-    let cap = crate::gfx::paint::BUDGET.load(std::sync::atomic::Ordering::Relaxed).max(16 << 20);
-    w > 0 && h > 0 && w as i64 * h as i64 * 4 <= cap as i64
+    let budget = crate::gfx::paint::BUDGET.load(std::sync::atomic::Ordering::Relaxed) as i64;
+    let cap = (budget * 4).clamp(80 << 20, 200 << 20);
+    w > 0 && h > 0 && w as i64 * h as i64 * 4 <= cap
 }
 /// The first frame of a GIF
 fn gif(d: &[u8], s: usize) -> Option<Bmp> {
