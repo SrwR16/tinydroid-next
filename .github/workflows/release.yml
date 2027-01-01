@@ -1,15 +1,27 @@
-# Builds the packages from nothing (tools/release.sh), tries the one for Windows on a real Windows,
-# and publishes them. A push to main checks host/Cargo.toml: if that version has no release yet, it
-# builds, then creates the tag and publishes the release only after every check succeeds.
-# A tag push builds that tag directly. A manual run can also try a branch and publish nothing:
-#   gh workflow run release.yml --ref <branch> -f publish=false
+# Builds the packages from nothing (tools/release.sh), verifies the signed manifest and checksums,
+# tries the Windows package on a real Windows runner, and publishes only after every check passes.
+# Manual or once a week, not on every push. Manual run: choose patch, minor, or major.
+# publish is off by default, so a manual run only builds, tests the next version, and deletes its draft.
 name: release
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-  workflow_dispatch: { inputs: { publish: { description: 'Publish the packages? Off by default: build and test only, then delete the draft', type: boolean, default: false } } }
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump for this release'
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+      publish:
+        description: 'Publish the release after all checks pass? Leave off for a build-and-test dry run'
+        type: boolean
+        default: false
 permissions: { contents: write }
+concurrency: { group: release, cancel-in-progress: false }
 env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
@@ -19,13 +31,33 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
       skip: ${{ steps.version.outputs.skip }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
       - id: version
         run: |
-          tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
-          [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "$tag" ] || { echo "The tag has to be the version in host/Cargo.toml, $tag."; exit 1; }
+          git fetch --tags --force
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+            version="${tag#v}"
+            current=v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
+            [ "$tag" = "$current" ] || { echo "The tag has to be the version in host/Cargo.toml, $current."; exit 1; }
+          else
+            latest=$(git tag --list 'v*' --sort=-v:refname | head -1)
+            latest=${latest:-v0.0.0}
+            v=${latest#v}
+            IFS=. read -r major minor patch <<< "$v"
+            case "${{ inputs.bump }}" in
+              major) major=$((major+1)); minor=0; patch=0;;
+              minor) minor=$((minor+1)); patch=0;;
+              *)     patch=$((patch+1));;
+            esac
+            version="${major}.${minor}.${patch}"
+            tag="v${version}"
+            echo "Release version: $tag (from $latest)"
+          fi
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Release $tag already exists; nothing to build."
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -33,17 +65,40 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   packages:
     needs: plan
     if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    outputs: { tag: '${{ needs.plan.outputs.tag }}' }
+    outputs:
+      tag: ${{ needs.plan.outputs.tag }}
+      target: ${{ steps.target.outputs.sha }}
     env:
       TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - name: apply release version to the workspace
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          v = os.environ["VERSION"]
+          p = Path("host/Cargo.toml")
+          s = p.read_text()
+          s2, n = re.subn(r'(?m)^version = "[^"]+"', f'version = "{v}"', s, count=1)
+          if n != 1: raise SystemExit("could not update host/Cargo.toml")
+          p.write_text(s2)
+          p = Path("Cargo.lock")
+          s = p.read_text()
+          s2, n = re.subn(r'(name = "tinydroid"\nversion = ")[^"]+(")', rf'\g<1>{v}\2', s, count=1)
+          if n != 1: raise SystemExit("could not update Cargo.lock")
+          p.write_text(s2)
+          PY
+          git diff -- host/Cargo.toml Cargo.lock
       - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
       - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
       - run: bash tools/dev/setup.sh -y
@@ -62,10 +117,24 @@ jobs:
       - run: TINYDROID_OWN=$PWD/target/own.zip cargo zigbuild --release -p tinydroid --no-default-features --features github --target x86_64-pc-windows-gnu
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: for-the-check, path: target/x86_64-pc-windows-gnu/release/tinydroid.exe, retention-days: 1, if-no-files-found: error }
-      - name: a draft that nobody sees yet
+      - name: commit the version bump for a published manual release and create the draft
+        id: target
         run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "true" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add host/Cargo.toml Cargo.lock
+            if git diff --cached --quiet; then
+              echo "Version bump already committed."
+            else
+              git commit -m "Release $TAG"
+              git push origin HEAD:main
+            fi
+          fi
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
           notes=docs/releases/$TAG.md; [ -f "$notes" ] || { notes=$RUNNER_TEMP/notes; echo "TinyDroid-Next ${TAG#v}" > "$notes"; }
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "TinyDroid-Next ${TAG#v}" --notes-file "$notes" out/*
+          gh release create "$TAG" --draft --target "$sha" --title "TinyDroid-Next ${TAG#v}" --notes-file "$notes" out/*
 
   windows:
     needs: [plan, packages]
@@ -79,9 +148,12 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       TAG: ${{ needs.plan.outputs.tag }}
+      TARGET: ${{ needs.packages.outputs.target }}
     steps:
       - run: |
-          gh api "repos/$GH_REPO/git/ref/tags/$TAG" > /dev/null 2>&1 || gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+          if ! gh api "repos/$GH_REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$TARGET" > /dev/null
+          fi
           gh release edit "$TAG" --draft=false --latest
 
   # a failed build leaves no draft release or auto-created tag behind

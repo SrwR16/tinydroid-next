@@ -1,9 +1,9 @@
-# What docs/testing.md describes, on GitHub's computers. Only while the repository is public: there the minutes cost nothing.
+# What docs/testing.md describes, on GitHub's computers. Manual or once a week, not on every push.
 name: test
 on:
-  push: { branches: [main] }
-  pull_request:
-  public:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: "test-${{ github.ref }}", cancel-in-progress: true }
 
