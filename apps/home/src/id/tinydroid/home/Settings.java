@@ -11,6 +11,7 @@ import java.util.*;
 import tinydroid.Browse;
 import tinydroid.Prefs;
 import tinydroid.Stats;
+import tinydroid.Sys;
 
 import static tinydroid.Sys.tr;
 
@@ -70,6 +71,10 @@ public class Settings extends Activity {
         l.addView(t);
         section(l, tr("Device"));
         row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Place")));
+        section(l, tr("Updates"));
+        row(l, tr("Check for updates"), tr("Ask GitHub for the newest signed TinyDroid-Next release."), false, null, () -> Sys.host("update check"));
+        row(l, tr("Install update"), tr("Download, verify and restart into the newest signed release."), false, null, () -> Sys.host("update install"));
+        row(l, tr("Roll back"), tr("Restore the previous program kept by the last update."), false, null, () -> Sys.host("update rollback"));
         section(l, tr("Status bar"));
         row(l, tr("Show FPS"), tr("How many frames were really shown in the last second."), false, Prefs::meter, () -> Prefs.meter(!Prefs.meter()));
         if (Stats.can()) {

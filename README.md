@@ -170,7 +170,13 @@ The manual update is the same contract as upstream Tinydroid: download the new p
 
 The safe updater adds signed release metadata and a helper process. Full design and state machine: [docs/updater.md](docs/updater.md).
 
-What works now on Linux, and is wired for Windows (type-checked; live Windows verification still pending):
+In the app, open **Home screen → Settings → Updates**:
+
+- **Check for updates** asks GitHub for the newest signed release and shows the result.
+- **Install update** checks, downloads, verifies and restarts into the new version.
+- **Roll back** restores the previous program kept by the last update.
+
+The same actions are available on the command line (Linux implemented, Windows wired and type-checked):
 
     ./tinydroid --check-update
     ./tinydroid --download-update

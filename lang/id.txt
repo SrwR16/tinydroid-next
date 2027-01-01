@@ -1161,3 +1161,32 @@ Tekan tombol yang akan menjadi tombol lain.
 
 Space
 Spasi
+
+# ---- Updates ----
+
+Restarting to install the update
+Memulai ulang untuk memasang pembaruan
+
+Restarting the previous version
+Memulai ulang versi sebelumnya
+
+Updates
+Pembaruan
+
+Check for updates
+Periksa pembaruan
+
+Ask GitHub for the newest signed TinyDroid-Next release.
+Tanyakan GitHub untuk rilis TinyDroid-Next bertanda tangan terbaru.
+
+Install update
+Pasang pembaruan
+
+Download, verify and restart into the newest signed release.
+Unduh, verifikasi, dan mulai ulang ke rilis bertanda tangan terbaru.
+
+Roll back
+Kembalikan
+
+Restore the previous program kept by the last update.
+Pulihkan program sebelumnya yang disimpan oleh pembaruan terakhir.

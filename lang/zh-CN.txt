@@ -1161,3 +1161,32 @@ Press the key that is to be another one.
 
 Space
 空格
+
+# ---- Updates ----
+
+Restarting to install the update
+正在重启以安装更新
+
+Restarting the previous version
+正在重启上一版本
+
+Updates
+更新
+
+Check for updates
+检查更新
+
+Ask GitHub for the newest signed TinyDroid-Next release.
+向 GitHub 查询最新的已签名 TinyDroid-Next 版本。
+
+Install update
+安装更新
+
+Download, verify and restart into the newest signed release.
+下载、验证并重启进入最新的已签名版本。
+
+Roll back
+回滚
+
+Restore the previous program kept by the last update.
+恢复上次更新保留的上一版本程序。

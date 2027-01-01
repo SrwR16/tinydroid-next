@@ -200,6 +200,30 @@ fn become_(open: &str, script: &str, age: f64, keep: Option<String>, m: &mut Mac
 }
 /// Nobody looks any more: everything is written, and this process ends.
 fn done(m: &mut Machine) -> Result<(), String> { tinydroid_core::hands::halt(); leave(m); Ok(()) }
+/// The "Updates" rows of the home settings page. The check and download use the same
+/// signed-manifest updater as the command line, then the helper restarts the program.
+fn update_in_app(m: &mut Machine, data: &str, what: &str) {
+    let say = |m: &mut Machine, t: String, ms: u64| tinydroid_core::fw::sysui::toast(&mut m.vm, &t, ms);
+    match what {
+        "check" => {
+            let msg = match update::run(data, false) { Ok(s) => s, Err(e) => format!("Update: {e}") };
+            say(m, msg, 9000);
+        }
+        "install" => match update::run(data, true) {
+            Ok(s) if s.contains("Downloaded and verified") => match update::apply(data) {
+                Ok(_) => { say(m, tr!("Restarting to install the update").to_string(), 3000); leave(m); std::process::exit(0); }
+                Err(e) => say(m, format!("Update: {e}"), 9000),
+            },
+            Ok(s) => say(m, s, 9000),
+            Err(e) => say(m, format!("Update: {e}"), 9000),
+        },
+        "rollback" => match update::rollback(data) {
+            Ok(_) => { say(m, tr!("Restarting the previous version").to_string(), 3000); leave(m); std::process::exit(0); }
+            Err(e) => say(m, format!("Update: {e}"), 9000),
+        },
+        _ => {}
+    }
+}
 /// What the next process shows as soon as it has a picture, and for how many ms
 const SAY: &str = "TINYDROID_SAY";
 /// The last thing before another process goes on, or none.
@@ -626,6 +650,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             one::look(&mut m);
             for e in m.events() {
                 if close.is_some() && matches!(e, Event::Home) { return done(&mut m); }
+                if let Event::Other(s) = &e { if let Some(what) = s.strip_prefix("update ") { update_in_app(&mut m, &o.data, what); continue; } }
                 let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if ["fps ", "typing ", "full ", "caret "].iter().any(|k| s.starts_with(k)) || s.starts_with("url http") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); if o.screen { w.borrow_mut().tell(&format!("reveal {p}")); } } continue; } Event::Other(s) if s == "pick" => { if w.borrow_mut().pick() { continue; } let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
                 become_(&to, "", t0.elapsed().as_secs_f64(), w.borrow_mut().keep(), &mut m, &mut adb, &mut talk);
             }
@@ -1067,6 +1092,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Event::Open(x) => go(&x, &mut m, &mut adb),
                 Event::Drawn(_) => { w::drawn(); fell(&mut m, None); if let Some(c) = died.take() { tinydroid_core::fw::sysui::toast(&mut m.vm, &format!("{c} {}", details()), 8000); } }
                 Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); }
+                Event::Other(s) if s.starts_with("update ") => update_in_app(&mut m, &o.data, &s[7..]),
                 Event::Other(s) if s.starts_with("mute ") => os::MUTE.store(s.ends_with('1') as u32, std::sync::atomic::Ordering::Relaxed),
                 Event::Other(s) if s == "pick" => w::pick(None),
                 Event::Other(s) if s.starts_with("fps ") => w::fps(s[4..].parse().unwrap_or(0)),
