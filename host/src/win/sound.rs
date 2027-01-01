@@ -122,10 +122,9 @@ const CALLBACK_FUNCTION: u32 = 0x0003_0000;
 type InOpen = unsafe extern "system" fn(*mut H, u32, *const Format, usize, usize, u32) -> u32;
 type InDo = unsafe extern "system" fn(H, *mut Head, u32) -> u32;
 type InEnd = unsafe extern "system" fn(H) -> u32;
-static MIC_LOCK: AtomicBool = AtomicBool::new(false);
+static MIC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static MIC_CALLBACKS: AtomicUsize = AtomicUsize::new(0);
-fn mic_lock() { while MIC_LOCK.swap(true, SeqCst) { std::hint::spin_loop(); } }
-fn mic_unlock() { MIC_LOCK.store(false, SeqCst); }
+fn mic_guard() -> std::sync::MutexGuard<'static, ()> { MIC_LOCK.lock().unwrap_or_else(|e| e.into_inner()) }
 struct MicDev {
     h: H,
     mem: usize,
@@ -144,28 +143,33 @@ unsafe extern "system" fn mic_proc(_h: H, msg: u32, inst: usize, p1: usize, _p2:
     if msg != WIM_DATA || inst == 0 || p1 == 0 { return; }
     MIC_CALLBACKS.fetch_add(1, SeqCst);
     let d = &mut *(inst as *mut MicDev);
-    mic_lock();
-    if d.live {
-        let hdr = &mut *(p1 as *mut Head);
-        let n = hdr.rec as usize;
-        if n >= 2 && !hdr.data.is_null() {
-            let src = std::slice::from_raw_parts(hdr.data as *const i16, n / 2);
-            for &s in src {
-                if d.len < d.cap {
-                    let tail = (d.head + d.len) % d.cap;
-                    *d.ring.add(tail) = s;
-                    d.len += 1;
-                } else {
-                    *d.ring.add(d.head) = s;
-                    d.head = (d.head + 1) % d.cap;
+    let (h, add, live);
+    {
+        let _g = mic_guard();
+        live = d.live;
+        if live {
+            let hdr = &mut *(p1 as *mut Head);
+            let n = hdr.rec as usize;
+            if n >= 2 && !hdr.data.is_null() {
+                let src = std::slice::from_raw_parts(hdr.data as *const i16, n / 2);
+                for &s in src {
+                    if d.len < d.cap {
+                        let tail = (d.head + d.len) % d.cap;
+                        *d.ring.add(tail) = s;
+                        d.len += 1;
+                    } else {
+                        *d.ring.add(d.head) = s;
+                        d.head = (d.head + 1) % d.cap;
+                    }
                 }
             }
+            hdr.rec = 0;
+            hdr.flags &= !1;
         }
-        hdr.rec = 0;
-        hdr.flags &= !1;
-        let _ = (d.add)(d.h, hdr as *mut Head, HEAD);
+        h = d.h;
+        add = d.add;
     }
-    mic_unlock();
+    if live { let _ = (add)(h, p1 as *mut Head, HEAD); }
     MIC_CALLBACKS.fetch_sub(1, SeqCst);
 }
 pub struct Mic {
@@ -232,7 +236,7 @@ impl Mic {
                 if (d.add)(h, hd, HEAD) != 0 { ok = false; break; }
             }
             if !ok || start(h) != 0 {
-                mic_lock(); d.live = false; mic_unlock();
+                { let _g = mic_guard(); d.live = false; }
                 let _ = (d.stop)(h);
                 let _ = (d.reset)(h);
                 for i in 0..prepared { (d.unprepare)(h, (mem + i * HEAD as usize) as *mut Head, HEAD); }
@@ -254,11 +258,10 @@ impl Mic {
         if self.dev.is_null() { return 0; }
         unsafe {
             let d = &mut *self.dev;
-            mic_lock();
+            let _g = mic_guard();
             let n = out.len().min(d.len);
             for (i, x) in out.iter_mut().take(n).enumerate() { *x = *d.ring.add((d.head + i) % d.cap); }
             if n > 0 { d.head = (d.head + n) % d.cap; d.len -= n; }
-            mic_unlock();
             n
         }
     }
@@ -269,15 +272,13 @@ impl Mic {
         self.dev = std::ptr::null_mut();
         unsafe {
             let d = &mut *dev;
-            mic_lock();
-            d.live = false;
-            mic_unlock();
+            { let _g = mic_guard(); d.live = false; }
             let h = d.h;
             let _ = (d.stop)(h);
             let _ = (d.reset)(h);
             for i in 0..MIC_N { (d.unprepare)(h, (d.mem + i * HEAD as usize) as *mut Head, HEAD); }
             (d.close)(h);
-            while MIC_CALLBACKS.load(SeqCst) != 0 { std::hint::spin_loop(); }
+            while MIC_CALLBACKS.load(SeqCst) != 0 { std::thread::yield_now(); }
             VirtualFree(d.mem, 0, 0x8000);
             drop(Box::from_raw(dev));
         }
