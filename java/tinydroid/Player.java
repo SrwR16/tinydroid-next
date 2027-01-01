@@ -5,6 +5,8 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.media.MediaDataSource;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
 import android.media.SyncParams;
@@ -23,6 +25,7 @@ import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 
 /**
@@ -46,8 +49,14 @@ public final class Player implements Runnable {
     static native void sample(long m, int track, int i, long[] out);
     static native int find(long m, int track, long us);
     private static native void configure(long decoder, long m, int track);
+    private static native void configureBytes(long decoder, byte[] csd0, byte[] csd1);
     private static native void picture(long decoder, long m, int track, byte[] b, int n, long time);
+    private static native void pictureBytes(long decoder, byte[] b, int n, long time);
     private static native long sound(long m, int track);
+    private static native long soundPackets(String mime, int rate, int ch, byte[] csd0, byte[] csd1);
+    private static native int decodePackets(long s, byte[] b, int n, short[] out);
+    private static native void resetPackets(long s);
+    private static native void closePackets(long s);
     /** What the file says about how to decode a track: avcC, hvcC, or the AudioSpecificConfig */
     static native byte[] config(long m, int track);
     /** Which decoder a video needs, 0: H.264, 1: H.265; its parameter sets with start codes */
@@ -216,10 +225,13 @@ public final class Player implements Runnable {
     private volatile boolean hevc;
     private long m, dec, aac, tune, len;
     private int[] v, a;
-    private int vi, ai, frames, rate, ch, off, left;
-    private final long[] q = new long[4];
+    private int frames, rate, ch, off, left;
     private byte[] buf = new byte[32768];
+    private ByteBuffer bb = ByteBuffer.wrap(buf);
     private short[] pcm;
+    private Feed videoFeed, audioFeed;
+    private boolean mkvAudio;
+    private String audioMime = "audio/mp4a-latm";
     private AudioTrack out;
     private final ArrayDeque<Long> pics = new ArrayDeque<>();
     private long base, sysAt, skip, slotAt, slotFor;
@@ -285,11 +297,52 @@ public final class Player implements Runnable {
         for (long f : pics) Codec.free(f);
         pics.clear();
         if (dec != 0) Codec.close(dec);
-        if (aac != 0) closeSound(aac);
+        if (aac != 0) { if (mkvAudio) closePackets(aac); else closeSound(aac); }
         if (tune != 0) Tune.close(tune);
         if (out != null) out.release();
         if (m != 0) closeMovie(m);
-        dec = aac = m = tune = 0; out = null;
+        dec = aac = m = tune = 0; out = null; videoFeed = audioFeed = null; mkvAudio = false;
+    }
+
+    /** The samples of one track: the tables of an MP4 file, or the clusters of a Matroska one. */
+    private final class Feed {
+        final Mkv.Packets p; // null for an MP4 track
+        final int track, count;
+        final long[] q = new long[4];
+        int i;
+        Feed(int[] t, Mkv.Packets p) { this.p = p; track = p == null ? t[0] : 0; count = p == null ? t[1] : 0; }
+        /** Fills q with the sample that is next; false: there is none. */
+        boolean peek() {
+            if (p != null) {
+                long time = p.time();
+                if (time < 0) return false;
+                q[0] = 0; q[1] = p.size(); q[2] = time; q[3] = p.flags() != 0 ? 1 : 0;
+                return true;
+            }
+            if (i >= count) return false;
+            sample(m, track, i, q);
+            return true;
+        }
+        boolean have() { return p != null ? p.ready() : src.have(q[0] + q[1]); }
+        boolean get() throws IOException {
+            int n = (int) q[1];
+            if (q[1] < 0 || q[1] > 64 << 20) return false;
+            if (buf.length < n) { buf = new byte[Math.max(n, buf.length * 2)]; bb = ByteBuffer.wrap(buf); }
+            if (p != null) { p.read(bb, 0); return true; }
+            return src.read(q[0], buf, n);
+        }
+        void next() { if (p != null) p.next(); else i++; }
+        boolean end() { return p != null ? p.time() < 0 : i >= count; }
+        void stop() { if (p == null) i = count; }
+        void seek(long us) { if (p != null) p.seek(Math.max(0, us), MediaExtractor.SEEK_TO_PREVIOUS_SYNC); else i = us <= 0 ? 0 : find(m, track, us); }
+    }
+    private static byte[] bytes(Object o) {
+        if (!(o instanceof ByteBuffer)) return null;
+        ByteBuffer b = ((ByteBuffer) o).duplicate();
+        b.rewind();
+        byte[] r = new byte[b.remaining()];
+        b.get(r);
+        return r;
     }
 
     /** The tables of an MP4 file, 0 if it is none */
@@ -306,6 +359,9 @@ public final class Player implements Runnable {
         return 0;
     }
     private void prepare() throws IOException {
+        mkvAudio = false; videoFeed = audioFeed = null; audioMime = "audio/mp4a-latm";
+        Mkv k = Mkv.open(src);
+        if (k != null) { prepare(k); return; }
         // the tables are in one box at the top level, before or after the contents
         byte[] h = new byte[16], t = null;
         int n = 0;
@@ -333,11 +389,53 @@ public final class Player implements Runnable {
         v = track(m, true); a = track(m, false);
         if (v != null && v[5] == 0) android.util.Log.w("MediaPlayer", "no decoder for " + codec(m, v[0]));
         if (a != null && a[5] != 0) aac = sound(m, a[0]);
-        if (v != null && v[5] != 0) { int k = sort(m, v[0]); hevc = k == 1; dec = Codec.open(k); configure(dec, m, v[0]); }
+        if (v != null && v[5] != 0) { int k = sort(m, v[0]); hevc = k == 1; dec = Codec.open(k); configure(dec, m, v[0]); videoFeed = new Feed(v, null); }
         if (dec == 0 && aac == 0) throw new Unsupported("no decoder for these tracks");
-        if (aac != 0) { rate = rate(aac); ch = channels(aac); pcm = new short[2048 * ch]; }
+        if (aac != 0) { rate = rate(aac); ch = channels(aac); pcm = new short[2048 * ch]; audioFeed = new Feed(a, null); }
         dur = duration(m);
         if (v != null) { boolean turn = v[4] % 180 != 0; width = turn ? v[3] : v[2]; height = turn ? v[2] : v[3]; post(E_SIZE, width, height); } else post(E_SIZE, 0, 0);
+        jump(0);
+        if (LOG) log("prepared: " + width + "x" + height + ", " + dur / 1000 + " ms, sound " + rate + " Hz " + ch);
+    }
+    /** A Matroska or WebM file: its tracks are packets that Mkv finds, not tables in the file. */
+    private void prepare(Mkv k) throws IOException {
+        Mkv.Packets vp = null, ap = null;
+        for (Extract.Track t : k.tracks) {
+            Mkv.Packets p = (Mkv.Packets) t;
+            String mime = (String) p.format.get(MediaFormat.KEY_MIME);
+            if (mime.startsWith("video/")) { if (vp == null) vp = p; }
+            else if (ap == null) ap = p;
+        }
+        if (vp == null && ap == null) throw new Unsupported("no tracks");
+        if (vp != null) {
+            String mime = (String) vp.format.get(MediaFormat.KEY_MIME);
+            int w = ((Number) vp.format.get(MediaFormat.KEY_WIDTH)).intValue(), h = ((Number) vp.format.get(MediaFormat.KEY_HEIGHT)).intValue();
+            byte[] c0 = bytes(vp.format.get("csd-0"));
+            boolean ok = (MediaFormat.MIMETYPE_VIDEO_AVC.equals(mime) || MediaFormat.MIMETYPE_VIDEO_HEVC.equals(mime)) && c0 != null && c0.length > 0;
+            v = new int[] { (int) vp.num, 0, w, h, 0, ok ? 1 : 0, 0, 0 };
+        }
+        if (ap != null) {
+            int sr = ((Number) ap.format.get(MediaFormat.KEY_SAMPLE_RATE)).intValue(), nch = ((Number) ap.format.get(MediaFormat.KEY_CHANNEL_COUNT)).intValue();
+            a = new int[] { (int) ap.num, 0, 0, 0, 0, 0, sr, nch };
+            audioMime = (String) ap.format.get(MediaFormat.KEY_MIME);
+        }
+        Object d = (vp != null ? vp : ap).format.get(MediaFormat.KEY_DURATION);
+        dur = d instanceof Number ? ((Number) d).longValue() : 0;
+        if (v != null && v[5] != 0) {
+            String mime = (String) vp.format.get(MediaFormat.KEY_MIME);
+            boolean isHevc = MediaFormat.MIMETYPE_VIDEO_HEVC.equals(mime);
+            hevc = isHevc;
+            dec = Codec.open(isHevc ? 1 : 0);
+            configureBytes(dec, bytes(vp.format.get("csd-0")), bytes(vp.format.get("csd-1")));
+            if (Codec.fits(dec) < 0) { Codec.close(dec); dec = 0; v[5] = 0; }
+            else videoFeed = new Feed(null, vp);
+        } else if (v != null) android.util.Log.w("MediaPlayer", "no decoder for " + vp.format.get(MediaFormat.KEY_MIME));
+        if (a != null) {
+            aac = soundPackets((String) ap.format.get(MediaFormat.KEY_MIME), a[6], a[7], bytes(ap.format.get("csd-0")), bytes(ap.format.get("csd-1")));
+            if (aac != 0) { mkvAudio = true; a[5] = 1; rate = a[6]; ch = a[7]; pcm = new short[1 << 17]; audioFeed = new Feed(null, ap); }
+        }
+        if (dec == 0 && aac == 0) throw new Unsupported("no decoder for these tracks");
+        if (v != null) { width = v[2]; height = v[3]; post(E_SIZE, width, height); } else post(E_SIZE, 0, 0);
         jump(0);
         if (LOG) log("prepared: " + width + "x" + height + ", " + dur / 1000 + " ms, sound " + rate + " Hz " + ch);
     }
@@ -403,11 +501,11 @@ public final class Player implements Runnable {
         for (long f : pics) Codec.free(f);
         pics.clear();
         skip = us; slotAt = 0;
-        if (dec != 0) { Codec.flush(dec); vi = us <= 0 ? 0 : find(m, v[0], us); }
+        if (dec != 0) { Codec.flush(dec); videoFeed.seek(us); }
         videoEnd = dec == 0; drained = false; fresh = true;
         soundEnd = sys = aac == 0 && tune == 0; left = 0; frames = 0; base = us; wrapped = false;
         if (tune != 0) { base = Tune.seek(tune, us * rate / 1000000) * 1000000 / rate; if (out != null) { out.pause(); out.flush(); } sounding = false; }
-        if (aac != 0) { resetSound(aac); ai = us <= 0 ? 0 : find(m, a[0], us); if (out != null) { out.pause(); out.flush(); } sounding = false; }
+        if (aac != 0) { if (mkvAudio) resetPackets(aac); else resetSound(aac); audioFeed.seek(us); if (out != null) { out.pause(); out.flush(); } sounding = false; }
         sysAt = System.nanoTime();
         at(us, 0);
     }
@@ -469,27 +567,28 @@ public final class Player implements Runnable {
                     soundEnd = true;
                     break;
                 }
-                if (ai >= a[1]) { soundEnd = true; break; }
-                sample(m, a[0], ai, q);
-                if (!src.have(q[0] + q[1])) { starve = frames - (out.getPlaybackHeadPosition() & 0xffffffffL) < rate / 20; break; }
-                if (!get()) { soundEnd = true; break; }
-                ai++;
+                if (!audioFeed.peek()) { soundEnd = true; break; }
+                if (!audioFeed.have()) { starve = frames - (out.getPlaybackHeadPosition() & 0xffffffffL) < rate / 20; break; }
+                if (!audioFeed.get()) { soundEnd = true; break; }
+                audioFeed.next();
                 off = 0;
-                left = decode(aac, buf, (int) q[1], pcm);
+                left = mkvAudio ? decodePackets(aac, buf, (int) audioFeed.q[1], pcm) : decode(aac, buf, (int) audioFeed.q[1], pcm);
                 // what lies before the place asked for is only there to warm up
-                if (q[2] + left / ch * 1000000L / rate <= skip) left = 0; else if (frames == 0 && base != q[2]) base = q[2];
+                if (audioFeed.q[2] + left / ch * 1000000L / rate <= skip) left = 0; else if (frames == 0 && base != audioFeed.q[2]) base = audioFeed.q[2];
             }
         }
         // pictures
         while (!videoEnd && pics.size() < AHEAD) {
             long f = Codec.next(dec);
-            if (f != 0) { if (Codec.time(f) < skip - 1000 && !(vi >= v[1])) Codec.free(f); else pics.add(f); continue; }
-            if (vi < v[1]) {
-                sample(m, v[0], vi, q);
-                if (!src.have(q[0] + q[1])) { starve |= pics.isEmpty(); break; }
-                if (!get()) { vi = v[1]; continue; }
-                vi++;
-                picture(dec, m, v[0], buf, (int) q[1], q[2]);
+            if (f != 0) { if (Codec.time(f) < skip - 1000 && !videoFeed.end()) Codec.free(f); else pics.add(f); continue; }
+            if (videoFeed.peek()) {
+                if (!videoFeed.have()) { starve |= pics.isEmpty(); break; }
+                if (!videoFeed.get()) { videoFeed.stop(); continue; }
+                int n = (int) videoFeed.q[1];
+                long time = videoFeed.q[2];
+                videoFeed.next();
+                if (videoFeed.p != null) pictureBytes(dec, buf, n, time);
+                else picture(dec, m, v[0], buf, n, time);
             } else if (!drained) { drained = true; Codec.drain(dec); } else { videoEnd = true; break; }
         }
         if (go && !pics.isEmpty()) Codec.want(pics.peek());
@@ -522,7 +621,6 @@ public final class Player implements Runnable {
         }
         return wait;
     }
-    private boolean get() throws IOException { int n = (int) q[1]; if (q[1] < 0 || q[1] > 64 << 20) return false; if (buf.length < n) buf = new byte[Math.max(n, buf.length * 2)]; return src.read(q[0], buf, n); }
     private void silence() { if (!sounding) return; long c = clock(); sounding = false; slotAt = 0; if (out != null) out.pause(); if (sys) { base = c; } at(c, 0); }
     private void show(long f, Surface s) {
         if (s != null && s.isValid()) Codec.show(f, s, System.nanoTime(), v[4]);
@@ -556,7 +654,7 @@ public final class Player implements Runnable {
         }
         if (surface != null) Codec.rest(surface);
         if (t != null && t.isAlive()) return false;
-        synchronized (this) { src = null; quit = false; seek = -1; pos = posAt = 0; dur = -1; width = height = 0; told = -1; shown = waiting = sounding = silent = false; loop = false; }
+        synchronized (this) { src = null; quit = false; seek = -1; pos = posAt = 0; dur = -1; width = height = 0; told = -1; shown = waiting = sounding = silent = false; loop = false; videoFeed = audioFeed = null; mkvAudio = false; }
         return true;
     }
     private synchronized void source(Source s) { if (state != IDLE) { s.close(); throw new IllegalStateException("there is a data source already"); } src = s; state = SOURCE; }
@@ -634,7 +732,7 @@ public final class Player implements Runnable {
         if (ask.readInt() == 1 && answer != null) { // which tracks are there?
             int[][] t = { x.v, x.a };
             answer.writeInt((t[0] != null ? 1 : 0) + (t[1] != null ? 1 : 0));
-            for (int i = 0; i < 2; i++) if (t[i] != null) { answer.writeInt(1); answer.writeInt(i + 1); answer.writeString(i > 0 ? "audio/mp4a-latm" : x.hevc ? "video/hevc" : "video/avc"); answer.writeString("und"); }
+            for (int i = 0; i < 2; i++) if (t[i] != null) { answer.writeInt(1); answer.writeInt(i + 1); answer.writeString(i > 0 ? x.audioMime : x.hevc ? "video/hevc" : "video/avc"); answer.writeString("und"); }
             answer.setDataPosition(0);
         }
         return 0;

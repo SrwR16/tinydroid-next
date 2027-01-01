@@ -78,7 +78,8 @@ impl Packets {
         };
         Some(Packets { d, out: vec![], rate, ch })
     }
-    fn packet(&mut self, mut p: &[u8]) {
+    fn packet(&mut self, p: &[u8]) { self.packet_with(p, true); }
+    fn packet_with(&mut self, mut p: &[u8], trailer: bool) {
         self.out.clear();
         match &mut self.d {
             Kind::Raw => self.out.extend(p.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]))),
@@ -93,7 +94,7 @@ impl Packets {
             }
             Kind::Flac(f) => { while let Some(n) = f.frame(p, &mut self.out) { p = &p[n..]; } (self.rate, self.ch) = (f.info().rate, f.info().ch); }
             // Android has a number behind each packet
-            Kind::Vorbis(v) => { v.block(&p[..p.len().saturating_sub(4)], &mut self.out); (self.rate, self.ch) = (v.info().rate, v.info().ch); }
+            Kind::Vorbis(v) => { v.block(if trailer { &p[..p.len().saturating_sub(4)] } else { p }, &mut self.out); (self.rate, self.ch) = (v.info().rate, v.info().ch); }
             Kind::Aac(d) => {
                 // with a header of its own for each frame, or without
                 while p.len() > 1 {
@@ -210,6 +211,27 @@ pub fn register(n: &mut Nats) {
     n.n("channels", |_, a| Ok(packets(a.j(0)).ch as u64));
     n.n("restart", |_, a| { packets(a.j(0)).reset(); Ok(0) });
     n.n("stop", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Packets)) } Ok(0) });
+
+    // Matroska tracks for MediaPlayer: the packets are as they lie in the file
+    n.class("Ltinydroid/Player;");
+    n.n("soundPackets", |vm, a| {
+        let mime = vm.str_get(a.r(0));
+        let b = |r: Ref| if r == 0 { vec![] } else { vm.heap.bytes(r).to_vec() };
+        Ok(Packets::new(&mime, a.u(1), a.u(2), &b(a.r(3)), &b(a.r(4))).map_or(0, crate::handle))
+    });
+    n.n("decodePackets", |vm, a| {
+        let p = packets(a.j(0));
+        let b = vm.heap.bytes(a.r(2));
+        let n = (a.u(3) as usize).min(b.len());
+        p.packet_with(&b[..n], false);
+        let o = vm.heap.bytes(a.r(4));
+        let o = unsafe { std::slice::from_raw_parts_mut(o.as_mut_ptr() as *mut i16, o.len() / 2) };
+        let k = p.out.len().min(o.len());
+        o[..k].copy_from_slice(&p.out[..k]);
+        Ok(k as u64)
+    });
+    n.n("resetPackets", |_, a| { packets(a.j(0)).reset(); Ok(0) });
+    n.n("closePackets", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Packets)) } Ok(0) });
 
     n.class("Landroid/media/SoundPool;");
     n.n("native_setup", |vm, a| {

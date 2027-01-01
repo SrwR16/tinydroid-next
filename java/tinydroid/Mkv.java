@@ -212,6 +212,8 @@ final class Mkv {
         }
         /** The first packet from cluster `c` on */
         private void go(int c) { i = 0; try { while (load(c) && n == 0) c++; } catch (IOException | RuntimeException e) { n = 0; } if (c >= known) { n = 0; k = -1; } }
+        /** Whether the packet that is next can be read without waiting. */
+        boolean ready() { return i < n && s.have(place[i] + size[i]); }
         @Override long time() { return i < n ? Math.max(0, time[i]) : -1; }
         @Override int size() { return size[i] + strip.length; }
         @Override int flags() { return key[i] ? MediaExtractor.SAMPLE_FLAG_SYNC : 0; }

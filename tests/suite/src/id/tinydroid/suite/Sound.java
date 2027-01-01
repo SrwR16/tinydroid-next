@@ -196,6 +196,19 @@ class Sound {
                 eq(p.getWidth() * p.getHeight(), 80 * 48); r.release();
             }
         });
+        s.test("Matroska in MediaPlayer", () -> {
+            // AVC and Opus, three seconds: it jumps near the end and stops there by itself
+            MediaPlayer p = MediaPlayer.create(s, R.raw.mkv_video);
+            eq(p.getVideoWidth() + "x" + p.getVideoHeight(), "80x48"); near(p.getDuration(), 3000, 100);
+            CountDownLatch done = new CountDownLatch(1); p.setOnCompletionListener(x -> done.countDown());
+            p.seekTo(2700); p.start(); eq(done.await(5, TimeUnit.SECONDS), true);
+            eq(p.isPlaying(), false); near(p.getCurrentPosition(), 3000, 200); p.release();
+            // HEVC with no duration in its header: it ends after its last picture
+            MediaPlayer q = MediaPlayer.create(s, R.raw.mkv_live);
+            eq(q.getVideoWidth() + "x" + q.getVideoHeight(), "80x48");
+            CountDownLatch end = new CountDownLatch(1); q.setOnCompletionListener(x -> end.countDown());
+            q.start(); eq(end.await(8, TimeUnit.SECONDS), true); eq(q.isPlaying(), false); q.release();
+        });
         s.test("films with something wrong in them", () -> {
             // a file that is damaged is refused with an IOException, or gives what can be read of it; the app never falls, and nothing goes on for ever
             java.io.File f = new java.io.File(s.getCacheDir(), "damaged.film"); java.util.Random r = new java.util.Random(5); int opened = 0; java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(1 << 16);

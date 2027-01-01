@@ -181,10 +181,25 @@ pub fn register(n: &mut Nats) {
     });
     n.n("codec", |vm, a| { let s = String::from_utf8_lossy(&mv(a.j(0)).tracks[a.u(2) as usize].codec).into_owned(); Ok(vm.str_new(&s) as u64) });
     n.n("configure", |_, a| { let (_, c) = mv(a.j(2)).tracks[a.u(4) as usize].sets(); let d = vid(a.j(0)); d.push(&c, 0); d.work(1); Ok(0) });
+    // Matroska tracks carry their parameter sets with start codes already
+    n.n("configureBytes", |vm, a| {
+        let d = vid(a.j(0));
+        for i in 0..2 {
+            let r = a.r(2 + i);
+            if r != 0 { let b = vm.heap.bytes(r); if !b.is_empty() { d.push(b, 0); } }
+        }
+        d.work(1);
+        Ok(0)
+    });
     n.n("picture", |vm, a| {
         let t = &mv(a.j(2)).tracks[a.u(4) as usize];
         let b = bytes(vm, a.r(5), a.u(6) as usize);
         vid(a.j(0)).push(&start_codes(b, (t.config[if t.hevc() { 21 } else { 4 }] & 3) as usize + 1), a.j(7));
+        Ok(0)
+    });
+    n.n("pictureBytes", |vm, a| {
+        let b = bytes(vm, a.r(2), a.u(3) as usize);
+        vid(a.j(0)).push(b, a.j(4));
         Ok(0)
     });
     n.n("config", |vm, a| { let c = &mv(a.j(0)).tracks[a.u(2) as usize].config; Ok(vm.arr_bytes(c) as u64) });
