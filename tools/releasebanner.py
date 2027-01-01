@@ -1,172 +1,89 @@
 #!/usr/bin/env python3
-"""Generate a compact animated SVG banner for a TinyDroid-Next release."""
+"""Generate a compact animated release banner matching the TinyDroid-Next README."""
 import argparse
 from html import escape
 from pathlib import Path
 
 
-TEMPLATE = """<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="460" viewBox="0 0 1200 460" role="img" aria-labelledby="title desc">
-  <title id="title">TinyDroid-Next {tag}</title>
-  <desc id="desc">Animated release card for TinyDroid-Next version {version}</desc>
+TEMPLATE = """<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400" role="img" aria-labelledby="title desc">
+  <title id="title">TinyDroid-Next {tag} release</title>
+  <desc id="desc">The Tinydroid mascot next to TinyDroid-Next {tag}. Android 11 apps without the phone.</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#060913"/>
-      <stop offset="0.55" stop-color="#0B1226"/>
-      <stop offset="1" stop-color="#140B25"/>
-    </linearGradient>
-    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#7C9CFF"/>
-      <stop offset="0.55" stop-color="#22D3EE"/>
-      <stop offset="1" stop-color="#F472B6"/>
-    </linearGradient>
-    <linearGradient id="version" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="0.6" stop-color="#DCE6FF"/>
-      <stop offset="1" stop-color="#7C9CFF"/>
-    </linearGradient>
-    <linearGradient id="phone" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1B2742"/>
-      <stop offset="1" stop-color="#0B1224"/>
-    </linearGradient>
-    <linearGradient id="card" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.10"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.03"/>
-    </linearGradient>
-    <radialGradient id="glowA" cx="50%" cy="50%" r="50%">
-      <stop offset="0" stop-color="#4F7CFF" stop-opacity="0.42"/>
-      <stop offset="1" stop-color="#4F7CFF" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="glowB" cx="50%" cy="50%" r="50%">
-      <stop offset="0" stop-color="#22D3EE" stop-opacity="0.28"/>
-      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="glowC" cx="50%" cy="50%" r="50%">
-      <stop offset="0" stop-color="#F472B6" stop-opacity="0.25"/>
-      <stop offset="1" stop-color="#F472B6" stop-opacity="0"/>
-    </radialGradient>
-    <pattern id="grid" width="44" height="44" patternUnits="userSpaceOnUse">
-      <path d="M44 0H0V44" fill="none" stroke="#7C9CFF" stroke-opacity="0.08" stroke-width="1"/>
-    </pattern>
-    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
-      <feGaussianBlur stdDeviation="22"/>
-    </filter>
+    <clipPath id="frame">
+      <rect width="1200" height="400" rx="22"/>
+    </clipPath>
     <style>
-      .title {{ font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }}
+      .sans {{ font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }}
       .mono {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }}
-      .float {{ animation: float 7s ease-in-out infinite; }}
-      .float2 {{ animation: float 9s ease-in-out -3s infinite; }}
-      .float3 {{ animation: float 8s ease-in-out -5s infinite; }}
-      .pulse {{ animation: pulse 2.4s ease-in-out infinite; }}
-      .orbit {{ transform-origin: 930px 230px; animation: spin 26s linear infinite; }}
-      .orbit-rev {{ transform-origin: 930px 230px; animation: spin-rev 34s linear infinite; }}
-      .scan {{ animation: scan 4.8s ease-in-out infinite; }}
-      .bar {{ transform-origin: left center; animation: bar 3.6s ease-in-out infinite; }}
-      .shimmer {{ animation: shimmer 5s linear infinite; }}
-      .drift {{ animation: drift 12s ease-in-out infinite; }}
-      @keyframes float {{ 0%,100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-9px); }} }}
-      @keyframes pulse {{ 0%,100% {{ opacity: 0.45; transform: scale(0.86); }} 50% {{ opacity: 1; transform: scale(1.12); }} }}
+      .eye {{ animation: blink 4.5s infinite; }}
+      .pupil {{ animation: look 7s ease-in-out infinite; }}
+      .bob {{ animation: bob 3.2s ease-in-out infinite; }}
+      .orbit {{ transform-origin: 245px 205px; animation: spin 34s linear infinite; }}
+      .beat {{ transform-origin: 245px 205px; animation: beat 3.2s ease-in-out infinite; }}
+      .drift {{ animation: drift 9s ease-in-out infinite; }}
+      @keyframes blink {{ 0%, 92%, 100% {{ transform: scaleY(1); }} 95% {{ transform: scaleY(0.08); }} }}
+      @keyframes look {{ 0%, 30%, 100% {{ transform: translate(0, 0); }} 40%, 55% {{ transform: translate(-9px, 4px); }} 65%, 80% {{ transform: translate(-3px, -6px); }} }}
+      @keyframes bob {{ 50% {{ transform: translateY(-8px); }} }}
       @keyframes spin {{ from {{ transform: rotate(0deg); }} to {{ transform: rotate(360deg); }} }}
-      @keyframes spin-rev {{ from {{ transform: rotate(360deg); }} to {{ transform: rotate(0deg); }} }}
-      @keyframes scan {{ 0%,100% {{ transform: translateY(0); opacity: 0; }} 20%,80% {{ opacity: 0.7; }} 50% {{ transform: translateY(198px); opacity: 0.7; }} }}
-      @keyframes bar {{ 0%,100% {{ transform: scaleX(0.3); }} 50% {{ transform: scaleX(1); }} }}
-      @keyframes shimmer {{ 0% {{ transform: translateX(-220px); }} 100% {{ transform: translateX(1220px); }} }}
-      @keyframes drift {{ 0%,100% {{ transform: translate(0,0); }} 50% {{ transform: translate(24px,-14px); }} }}
+      @keyframes beat {{ 0%, 100% {{ transform: scale(1); opacity: 0.35; }} 50% {{ transform: scale(1.07); opacity: 0.6; }} }}
+      @keyframes drift {{ 0%, 100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-6px); }} }}
+      @media (prefers-reduced-motion: reduce) {{ * {{ animation: none !important; }} }}
     </style>
   </defs>
 
-  <rect width="1200" height="460" rx="28" fill="url(#bg)"/>
-  <rect width="1200" height="460" rx="28" fill="url(#grid)"/>
-  <ellipse cx="200" cy="70" rx="360" ry="240" fill="url(#glowA)" class="drift"/>
-  <ellipse cx="1030" cy="390" rx="330" ry="220" fill="url(#glowB)" class="drift"/>
-  <ellipse cx="730" cy="40" rx="280" ry="180" fill="url(#glowC)" class="drift"/>
-  <rect x="1" y="1" width="1198" height="458" rx="27" fill="none" stroke="#FFFFFF" stroke-opacity="0.12"/>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="400" fill="#FFF7EA"/>
 
-  <!-- left: release identity -->
-  <g class="float2">
-    <rect x="72" y="62" width="174" height="32" rx="16" fill="#FFFFFF" fill-opacity="0.07" stroke="#7C9CFF" stroke-opacity="0.35"/>
-    <circle cx="93" cy="78" r="5" fill="#22D3EE" class="pulse"/>
-    <text x="108" y="83" class="mono" font-size="13" font-weight="700" letter-spacing="1.6" fill="#A9C4FF">RELEASE NOTES</text>
-  </g>
+    <!-- blue ring motif from the README banner -->
+    <g transform="rotate(-10 1120 330)" opacity="0.9">
+      <rect x="1048" y="258" width="220" height="220" rx="68" fill="#2747FF"/>
+      <rect x="1034" y="244" width="248" height="248" rx="78" fill="none" stroke="#2747FF" stroke-width="2.4" stroke-opacity="0.55"/>
+      <rect x="1018" y="228" width="280" height="280" rx="90" fill="none" stroke="#2747FF" stroke-width="2.4" stroke-opacity="0.38"/>
+      <rect x="1000" y="210" width="316" height="316" rx="103" fill="none" stroke="#2747FF" stroke-width="2.4" stroke-opacity="0.24"/>
+      <rect x="980" y="190" width="356" height="356" rx="118" fill="none" stroke="#2747FF" stroke-width="2.4" stroke-opacity="0.14"/>
+    </g>
 
-  <text x="72" y="169" class="title" font-size="64" font-weight="800" letter-spacing="-1.8" fill="#F8FAFC">TinyDroid<tspan fill="url(#brand)">-Next</tspan></text>
-  <text x="72" y="258" class="title" font-size="76" font-weight="800" letter-spacing="-2" fill="url(#version)">{tag}</text>
-  <text x="72" y="301" class="title" font-size="20" font-weight="500" fill="#A8B6D8">Android 11 on Linux, Windows, and the browser</text>
+    <!-- mascot ring and soft blue field -->
+    <circle cx="245" cy="205" r="142" fill="#2747FF" fill-opacity="0.05"/>
+    <circle cx="245" cy="205" r="164" fill="none" stroke="#2747FF" stroke-width="2" stroke-opacity="0.26" stroke-dasharray="4 13" class="orbit"/>
+    <circle cx="245" cy="205" r="190" fill="none" stroke="#2747FF" stroke-width="2" stroke-opacity="0.12" class="beat"/>
+    <circle cx="144" cy="116" r="7" fill="#2747FF" class="drift"/>
 
-  <g class="float3">
-    <rect x="72" y="333" width="96" height="36" rx="12" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.12"/>
-    <circle cx="90" cy="351" r="4" fill="#22D3EE"/>
-    <text x="102" y="356" class="mono" font-size="13" font-weight="600" fill="#DDE7FF">No root</text>
-    <rect x="180" y="333" width="168" height="36" rx="12" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.12"/>
-    <circle cx="198" cy="351" r="4" fill="#A78BFA"/>
-    <text x="210" y="356" class="mono" font-size="13" font-weight="600" fill="#DDE7FF">Ed25519 updates</text>
-    <rect x="360" y="333" width="116" height="36" rx="12" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.12"/>
-    <circle cx="378" cy="351" r="4" fill="#F472B6"/>
-    <text x="390" y="356" class="mono" font-size="13" font-weight="600" fill="#DDE7FF">API 30</text>
-  </g>
-
-  <text x="72" y="420" class="mono" font-size="14" fill="#6B7A9C">github.com/SrwR16/tinydroid-next</text>
-
-  <!-- right: compact release core, not the full feature illustration -->
-  <g>
-    <circle cx="930" cy="230" r="176" fill="none" stroke="#7C9CFF" stroke-opacity="0.16" stroke-dasharray="5 14" class="orbit"/>
-    <circle cx="930" cy="230" r="146" fill="none" stroke="#22D3EE" stroke-opacity="0.16" stroke-dasharray="3 13" class="orbit-rev"/>
-    <circle cx="930" cy="230" r="112" fill="url(#glowA)" class="pulse"/>
-
-    <g class="float">
-      <rect x="819" y="74" width="222" height="312" rx="34" fill="url(#phone)" stroke="#8EA7E8" stroke-opacity="0.32" stroke-width="1.5"/>
-      <rect x="831" y="86" width="198" height="288" rx="25" fill="#081021" stroke="#FFFFFF" stroke-opacity="0.08"/>
-      <rect x="901" y="97" width="58" height="7" rx="3.5" fill="#22304E"/>
-      <text x="851" y="139" class="mono" font-size="12" font-weight="700" letter-spacing="1.2" fill="#7F93BC">TINYDROID</text>
-      <text x="851" y="169" class="title" font-size="24" font-weight="800" fill="#F8FAFC">{version}</text>
-
-      <g>
-        <rect x="848" y="188" width="164" height="44" rx="13" fill="url(#card)" stroke="#FFFFFF" stroke-opacity="0.08"/>
-        <circle cx="868" cy="210" r="5" fill="#22D3EE"/>
-        <text x="882" y="214" class="mono" font-size="12" font-weight="600" fill="#DDE7FF">Hardware</text>
-        <rect x="958" y="200" width="38" height="20" rx="10" fill="#22D3EE" fill-opacity="0.16"/>
-        <path d="M970 211l5 5 9-11" fill="none" stroke="#67E8F9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-
-        <rect x="848" y="242" width="164" height="44" rx="13" fill="url(#card)" stroke="#FFFFFF" stroke-opacity="0.08"/>
-        <circle cx="868" cy="264" r="5" fill="#A78BFA"/>
-        <text x="882" y="268" class="mono" font-size="12" font-weight="600" fill="#DDE7FF">Updater</text>
-        <rect x="948" y="254" width="48" height="20" rx="10" fill="#A78BFA" fill-opacity="0.16"/>
-        <text x="958" y="268" class="mono" font-size="10" font-weight="700" fill="#C4B5FD">SIGNED</text>
-
-        <rect x="848" y="296" width="164" height="44" rx="13" fill="url(#card)" stroke="#FFFFFF" stroke-opacity="0.08"/>
-        <circle cx="868" cy="318" r="5" fill="#F472B6"/>
-        <text x="882" y="322" class="mono" font-size="12" font-weight="600" fill="#DDE7FF">Packages</text>
-        <rect x="958" y="308" width="38" height="20" rx="10" fill="#F472B6" fill-opacity="0.16"/>
-        <path d="M970 319l5 5 9-11" fill="none" stroke="#F9A8D4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-
-        <rect x="872" y="357" width="116" height="4" rx="2" fill="#FFFFFF" fill-opacity="0.14"/>
-        <rect x="872" y="357" width="116" height="4" rx="2" fill="url(#brand)" class="bar"/>
+    <!-- Tinydroid mascot -->
+    <g transform="translate(100 60) scale(1.45)">
+      <g transform="translate(-16.05 -21.27) scale(1.1605)" class="bob">
+        <rect x="54" y="140" width="29" height="42" rx="11" fill="#2747FF" transform="rotate(10 68 160)"/>
+        <rect x="113" y="138" width="29" height="42" rx="11" fill="#2747FF" transform="rotate(-17 127 158)"/>
+        <rect x="26" y="34" width="148" height="126" rx="43" fill="#2747FF" transform="rotate(-6 100 97)"/>
+        <g class="eye" style="transform-origin:76px 96px">
+          <circle cx="76" cy="96" r="18" fill="#FFF7EA"/>
+          <circle class="pupil" cx="82.8" cy="96" r="8.5" fill="#15120E"/>
+        </g>
+        <g class="eye" style="transform-origin:128px 86px">
+          <circle cx="128" cy="86" r="28" fill="#FFF7EA"/>
+          <circle class="pupil" cx="138.5" cy="86" r="13.5" fill="#15120E"/>
+        </g>
       </g>
-      <rect x="852" y="176" width="156" height="2" fill="url(#brand)" class="scan"/>
     </g>
 
-    <g class="float2">
-      <rect x="674" y="116" width="112" height="34" rx="17" fill="#0E1730" stroke="#4F7CFF" stroke-opacity="0.4"/>
-      <circle cx="692" cy="133" r="4" fill="#7C9CFF"/>
-      <text x="704" y="138" class="mono" font-size="12" font-weight="600" fill="#DDE7FF">Windows</text>
-    </g>
-    <g class="float3">
-      <rect x="1066" y="176" width="86" height="34" rx="17" fill="#0E1730" stroke="#22D3EE" stroke-opacity="0.4"/>
-      <circle cx="1084" cy="193" r="4" fill="#22D3EE"/>
-      <text x="1096" y="198" class="mono" font-size="12" font-weight="600" fill="#DDE7FF">Linux</text>
-    </g>
-    <g class="float">
-      <rect x="684" y="318" width="102" height="34" rx="17" fill="#0E1730" stroke="#F472B6" stroke-opacity="0.4"/>
-      <circle cx="702" cy="335" r="4" fill="#F472B6"/>
-      <text x="714" y="340" class="mono" font-size="12" font-weight="600" fill="#DDE7FF">Browser</text>
-    </g>
-  </g>
+    <!-- release identity -->
+    <text x="432" y="102" class="mono" font-size="14" font-weight="700" letter-spacing="2.6" fill="#2747FF">RELEASE NOTES</text>
+    <text x="430" y="178" class="sans" font-size="60" font-weight="800" letter-spacing="-1.6" fill="#15120E">TinyDroid<tspan fill="#2747FF">-Next</tspan></text>
+    <text x="430" y="266" class="sans" font-size="76" font-weight="800" letter-spacing="-2" fill="#2747FF">{tag}</text>
+    <text x="432" y="305" class="sans" font-size="21" font-weight="500" fill="#6E6456">Android 11 apps without the phone.</text>
 
-  <!-- bottom energy line -->
-  <g>
-    <rect x="0" y="454" width="1200" height="6" fill="#0A1122"/>
-    <rect x="0" y="454" width="1200" height="6" fill="url(#brand)" opacity="0.25"/>
-    <rect x="0" y="454" width="220" height="6" rx="3" fill="url(#brand)" class="shimmer"/>
+    <g class="mono" font-size="13" font-weight="600" fill="#15120E">
+      <rect x="432" y="326" width="206" height="34" rx="17" fill="#FFF7EA" stroke="#15120E" stroke-width="1.5"/>
+      <text x="535" y="348" text-anchor="middle">Windows · Linux · Browser</text>
+      <rect x="650" y="326" width="188" height="34" rx="17" fill="#FFF7EA" stroke="#15120E" stroke-width="1.5"/>
+      <text x="744" y="348" text-anchor="middle">Ed25519 signed updates</text>
+      <rect x="850" y="326" width="158" height="34" rx="17" fill="#FFF7EA" stroke="#15120E" stroke-width="1.5"/>
+      <text x="929" y="348" text-anchor="middle">Android 11 / API 30</text>
+    </g>
+
+    <text x="1136" y="66" class="mono" font-size="13" fill="#6E6456" text-anchor="end">github.com/SrwR16/tinydroid-next</text>
   </g>
+  <rect x="1" y="1" width="1198" height="398" rx="21" fill="none" stroke="#15120E" stroke-opacity="0.08"/>
 </svg>
 """
 
