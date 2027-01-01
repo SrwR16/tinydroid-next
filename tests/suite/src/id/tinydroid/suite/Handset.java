@@ -1,6 +1,7 @@
 package id.tinydroid.suite;
 
 import android.app.*;
+import android.bluetooth.*;
 import android.content.*;
 import android.content.pm.*;
 import android.graphics.drawable.Icon;
@@ -96,6 +97,35 @@ class Handset {
             ConnectivityManager c = s.getSystemService(ConnectivityManager.class); eq(c.getRestrictBackgroundStatus(), ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED); Network n = c.getActiveNetwork(); if (n == null) return;
             WifiInfo i = w.getConnectionInfo(); eq(i.getSSID(), WifiManager.UNKNOWN_SSID); eq(i.getRssi() > -60 && i.getLinkSpeed() > 100 && i.getIpAddress() == w.getDhcpInfo().ipAddress && i.getIpAddress() != 0, true);
             LinkProperties p = c.getLinkProperties(n); eq(p.getLinkAddresses().size(), 1); eq(p.getRoutes().size(), 2); eq(p.getLinkAddresses().get(0).getAddress().getHostAddress(), java.net.NetworkInterface.getByName("wlan0").getInterfaceAddresses().get(0).getAddress().getHostAddress());
+        });
+        s.test("bluetooth", () -> {
+            BluetoothManager m = s.getSystemService(BluetoothManager.class);
+            eq(m != null, true);
+            BluetoothAdapter a = m.getAdapter();
+            if (a == null) return; // the computer has no Bluetooth adapter
+            int state = a.getState();
+            eq(state == BluetoothAdapter.STATE_ON || state == BluetoothAdapter.STATE_OFF, true);
+            eq(a.isEnabled(), state == BluetoothAdapter.STATE_ON);
+            eq(BluetoothAdapter.checkBluetoothAddress(a.getAddress()), true);
+            eq(a.getName() == null || !a.getName().isEmpty(), true);
+            eq(a.getScanMode(), state == BluetoothAdapter.STATE_ON ? BluetoothAdapter.SCAN_MODE_CONNECTABLE : BluetoothAdapter.SCAN_MODE_NONE);
+            for (BluetoothDevice d : a.getBondedDevices()) {
+                eq(BluetoothAdapter.checkBluetoothAddress(d.getAddress()), true);
+                eq(d.getBondState(), BluetoothDevice.BOND_BONDED);
+            }
+            if (state != BluetoothAdapter.STATE_ON) return;
+            LinkedBlockingQueue<String> heard = new LinkedBlockingQueue<>();
+            BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { heard.add(i.getAction()); } };
+            IntentFilter f = new IntentFilter(BluetoothAdapter.ACTION_DISCOVERY_STARTED);
+            f.addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
+            s.registerReceiver(r, f);
+            eq(a.startDiscovery(), true);
+            eq(a.isDiscovering(), true);
+            eq(heard.poll(5, TimeUnit.SECONDS), BluetoothAdapter.ACTION_DISCOVERY_STARTED);
+            eq(a.cancelDiscovery(), true);
+            eq(heard.poll(5, TimeUnit.SECONDS), BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
+            eq(a.isDiscovering(), false);
+            s.unregisterReceiver(r);
         });
         s.test("traffic", () -> {
             int me = android.os.Process.myUid(); long in = TrafficStats.getUidRxBytes(me), out = TrafficStats.getUidTxBytes(me); eq(in >= 0 && out >= 0, true); eq(TrafficStats.getUidRxBytes(me + 1), -1L);

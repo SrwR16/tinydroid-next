@@ -1,6 +1,7 @@
 //! What the host needs from Linux.
 #[cfg(target_arch = "x86_64")]
 pub mod browser;
+pub mod bluetooth;
 #[cfg(target_os = "linux")]
 pub mod camera;
 pub mod code;

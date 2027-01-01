@@ -177,7 +177,8 @@ Android views, Jetpack Compose, Flutter, React Native, WebView, and C or C++ app
 | Heavy 3D games | ⚠️ Need a supported graphics card |
 | Google Play services | ❌ Not included |
 | Banking apps that demand a certified phone | ❌ Usually refuse to run |
-| Sensors, Bluetooth, NFC, USB, telephone | ❌ Not yet |
+| Sensors, NFC, USB, telephone | ❌ Not yet |
+| Bluetooth adapter, bonds and discovery | ⚠️ Linux with BlueZ · no pairing, profiles or LE |
 | Background work, or two apps at once | ❌ One app at a time |
 | 32-bit native libraries | ❌ `arm64-v8a` only |
 
