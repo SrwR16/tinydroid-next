@@ -104,6 +104,11 @@ public abstract class Installer extends IPackageInstaller.Stub {
     }
     /** It is gone before anybody hears of it: who asks for his sessions then does not find it. */
     private void fail(Session s, int status, int old, String msg) { android.util.Log.w("tinydroid", "not installed: " + s.pkg + ": " + msg); end(s, false); tell(s.to, s.id, s.pkg, status, old, msg, null); }
+    /** Apps with a newer minimum SDK cannot run on this Android 11 device. */
+    static boolean tooNew(PackageParser.Package p) { return p.applicationInfo.minSdkVersion > android.os.Build.VERSION.SDK_INT; }
+    static String minSdkMessage(PackageParser.Package p) {
+        return "INSTALL_FAILED_OLDER_SDK: This app requires Android API " + p.applicationInfo.minSdkVersion + " or newer; this device has API " + android.os.Build.VERSION.SDK_INT;
+    }
     /** Everything is there: may it come in? */
     private void check(Session s) {
         PackageParser.Package p;
@@ -116,6 +121,7 @@ public abstract class Installer extends IPackageInstaller.Stub {
         catch (PackageParser.PackageParserException e) { fail(s, PackageInstaller.STATUS_FAILURE_INVALID, e.error, "INSTALL_PARSE_FAILED: " + e.getMessage()); return; }
         s.pkg = p.packageName; s.apk = f;
         if (s.p.appPackageName != null && !s.p.appPackageName.equals(s.pkg)) { fail(s, PackageInstaller.STATUS_FAILURE_INVALID, -2, "INSTALL_FAILED_INVALID_APK: Package " + s.pkg + " inconsistent with " + s.p.appPackageName); return; }
+        if (tooNew(p)) { fail(s, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE, -12, minSdkMessage(p)); return; }
         if (!Bundles.fits(f.getPath())) { fail(s, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE, -113, "INSTALL_FAILED_NO_MATCHING_ABIS: no native code for arm64-v8a"); return; }
         Apps.App a = Apps.find(s.pkg);
         if (a != null && Apps.other(f.getPath(), a)) { fail(s, PackageInstaller.STATUS_FAILURE_CONFLICT, -7, "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package " + s.pkg + " signatures do not match previously installed version; ignoring!"); return; }

@@ -252,7 +252,7 @@ fn photo(d: &[u8], w: usize, h: usize, s: usize) -> Option<Bmp> {
     Some(b)
 }
 /// Does it take a few ms to make its pixels once more? Then a photo need not keep them while nobody looks at it (`Pixels::from`).
-pub fn quick(d: &[u8], mime: &str) -> bool { mime == "image/jpeg" || mime == "image/webp" && super::vp8::find(d).is_some() }
+pub fn quick(d: &[u8], mime: &str) -> bool { mime == "image/jpeg" || mime == "image/webp" && (super::vp8::find(d).is_some() || d.len() <= 1 << 20) }
 /// Eighths, quarters and halves come out of the decoder like that: a photo of twelve megapixels that is shown small never is there at full size.
 fn jpeg(d: &[u8], w: usize, h: usize, s: usize) -> Option<Bmp> {
     use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
@@ -432,8 +432,11 @@ fn finished(d: &[u8]) -> bool {
     }
     false
 }
-/// Is there room for so many pixels? Nobody shows a picture that is larger.
-pub fn fits(w: i32, h: i32) -> bool { w > 0 && h > 0 && w as i64 * h as i64 * 4 <= 200 << 20 }
+/// Is there room for so many pixels? Nobody shows a picture that is larger than the app's memory budget.
+pub fn fits(w: i32, h: i32) -> bool {
+    let cap = crate::gfx::paint::BUDGET.load(std::sync::atomic::Ordering::Relaxed).max(16 << 20);
+    w > 0 && h > 0 && w as i64 * h as i64 * 4 <= cap as i64
+}
 /// The first frame of a GIF
 fn gif(d: &[u8], s: usize) -> Option<Bmp> {
     let b = super::film::Film::new(d.into())?.shown()?;

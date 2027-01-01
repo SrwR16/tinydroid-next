@@ -87,8 +87,9 @@ fn crowded(vm: &mut Vm) {
     h.pixels.0 = h.pixels.0.min(p);
     h.pixels.1 = h.pixels.1.min(p);
     let more = p - h.pixels.0;
-    // (games have as much memory as they want)
-    let (most, some, few) = if vm.ext.fw.game { (96 << 20, 24 << 20, 12 << 20) } else { (24 << 20, 6 << 20, 3 << 20) };
+    // (games have as much memory as they want; others scale with their configured budget)
+    let b = crate::gfx::paint::BUDGET.load(std::sync::atomic::Ordering::Relaxed);
+    let (most, some, few) = if vm.ext.fw.game { (96 << 20, 24 << 20, 12 << 20) } else { ((b / 2).clamp(8 << 20, 32 << 20), (b / 8).clamp(2 << 20, 8 << 20), (b / 16).clamp(1 << 20, 4 << 20)) };
     // (they are looked for as quickly as it goes already, and still there are more and more)
     let most = if h.steps.press { most / 2 } else { most };
     if more > most { h.pixels = (p, p); h.flood = h.want > 1 || h.hurries(); h.want = 2; h.gc_request = true; }
@@ -776,7 +777,7 @@ pub fn register(n: &mut Nats) {
     n.n("nativeCreate", |vm, a| {
         // colors, offset, stride, w, h, config, mutable, colorSpace
         let (w, h) = (a.i(3), a.i(4));
-        if w as i64 * h as i64 * 4 > 200 << 20 { return err("Ljava/lang/OutOfMemoryError;", format!("Failed to allocate a {w}x{h} bitmap")); }
+        if !crate::gfx::image::fits(w, h) { return err("Ljava/lang/OutOfMemoryError;", format!("Failed to allocate a {w}x{h} bitmap")); }
         let b = Bmp::new(w, h, fmt_of(a.i(5)));
         if b.fmt != Fmt::A8 { b.space.set(super::decoder::space_at(vm, a.j(7))); }
         b.hard.set(a.i(5) == 7);

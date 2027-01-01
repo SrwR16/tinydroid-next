@@ -448,6 +448,7 @@ final class Adb {
             Apps.App old = find(p.packageName);
             byte[][] s = Sys.certs(Bundles.base(tmp)), t = old == null || old.system ? null : Sys.certs(Bundles.base(old.file));
             if (s == null) w = "INSTALL_PARSE_FAILED_NO_CERTIFICATES: Failed to collect certificates from base.apk";
+            else if (Installer.tooNew(p)) w = Installer.minSdkMessage(p);
             else if (!Bundles.fits(tmp)) w = "INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113";
             else if (old != null && old.system) w = "INSTALL_FAILED_ALREADY_EXISTS: " + p.packageName + " is part of the system";
             else if (old != null && f.contains("-R")) w = "INSTALL_FAILED_ALREADY_EXISTS: Attempt to re-install " + p.packageName + " without first uninstalling.";

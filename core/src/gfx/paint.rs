@@ -84,6 +84,8 @@ pub enum Fmt { A8, Rgb565, Argb4444, Rgba, Yuv, F16 }
 impl Fmt { pub fn bpp(self) -> usize { match self { Fmt::A8 | Fmt::Yuv => 1, Fmt::Rgba => 4, Fmt::F16 => 8, _ => 2 } } }
 /// Bytes of all pictures together: the collector sees only the small objects of Java they belong to
 pub static PIXELS: AtomicUsize = AtomicUsize::new(0);
+/// The memory budget of the app in bytes (Config.budget_mb); set when the device starts.
+pub static BUDGET: AtomicUsize = AtomicUsize::new(50 << 20);
 /// The pixels of a picture, which are counted as long as they are there
 #[derive(Default, PartialEq)]
 pub struct Px(Vec<u8>);
@@ -202,11 +204,15 @@ impl Pixels {
     fn forget(&self) { if let Ok(mut f) = self.from.try_borrow_mut() { *f = None; } }
     /// `make` makes the same pixels of `d` whenever it is asked. Only for a file that is much smaller than what packing them would leave
     pub fn from(&self, d: Vec<u8>, make: Box<dyn Fn(&[u8]) -> Option<Bmp> + Send + Sync>) {
+        self.from_shared(Arc::new(d), make);
+    }
+    /// The same with bytes that are already shared, so a copy does not stay beside them
+    pub fn from_shared(&self, d: Arc<Vec<u8>>, make: Box<dyn Fn(&[u8]) -> Option<Bmp> + Send + Sync>) {
         if !EAGER.load(Relaxed) && (self.len() < 1 << 18 || d.len() > self.len() / 10) { return; }
-        let mut d = d;
-        d.shrink_to_fit();
+        let cap = (BUDGET.load(Relaxed) / 3).max(4 << 20);
+        if !EAGER.load(Relaxed) && KEPT.load(Relaxed) + d.len() > cap { return; }
         KEPT.fetch_add(d.len(), Relaxed);
-        *self.from.borrow_mut() = Some(Box::new(Source { d: d.into(), make: make.into(), early: Default::default() }));
+        *self.from.borrow_mut() = Some(Box::new(Source { d, make: make.into(), early: Default::default() }));
     }
     pub fn again(&self) -> bool { self.from.try_borrow().is_ok_and(|f| f.is_some()) }
     /// Let them go, if they can come back. Only between two pictures, when no other thread looks at them.

@@ -16,9 +16,9 @@ use crate::dex::{rd32, Dex};
 use crate::vm::*;
 
 /// After the first picture: so long everything is needed for the first time, and that says nothing
-const START: u64 = 6_000_000_000;
+const START: u64 = 1_000_000_000;
 /// Then one look after the other: at least so long, and with so much work in it
-const LOOK: u64 = 4_000_000_000;
+const LOOK: u64 = 2_000_000_000;
 const WORK: u64 = 100_000;
 /// Who was there in two of them stays. So many looks have to be over before something is written, and before somebody who was not there counts as missing
 const FEW: u32 = 3;

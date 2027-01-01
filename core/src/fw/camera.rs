@@ -14,7 +14,7 @@ const MSG_COMPRESSED_IMAGE: u32 = 0x100;
 pub struct Cameras { pub list: Vec<Rc<RefCell<Cam>>> }
 pub struct Cam {
     peer: u32, w: u32, h: u32, previewing: bool, preview: Option<super::view::SurfRc>,
-    params: String, last: Option<Vec<u8>>, has_cb: bool, manual: bool,
+    params: String, frame: Vec<u8>, has_cb: bool, manual: bool,
 }
 fn cam_of(vm: &Vm, a: A) -> Option<Rc<RefCell<Cam>>> {
     let h = vm.get_field(a.r(0), "mNativeContext");
@@ -79,7 +79,7 @@ fn setup_cam(vm: &mut Vm, st: &[u32], r: Result<u64, Ref>) -> NRes {
     let (this, weak, id) = (st[0], st[1], st[2]);
     if id as usize >= vm.host.camera_count() { return Ok(-19i32 as u32 as u64); }
     let peer = vm.global(weak);
-    let cam = Rc::new(RefCell::new(Cam { peer, w: 0, h: 0, previewing: false, preview: None, params: default_params(640, 480), last: None, has_cb: false, manual: false }));
+    let cam = Rc::new(RefCell::new(Cam { peer, w: 0, h: 0, previewing: false, preview: None, params: default_params(640, 480), frame: Vec::new(), has_cb: false, manual: false }));
     vm.set_field(this, "mNativeContext", crate::handle(cam.clone()));
     vm.ext.fw.camera.list.push(cam);
     Ok(0)
@@ -90,7 +90,7 @@ fn free_cam(vm: &mut Vm, a: A) -> NRes {
     vm.set_field(a.r(0), "mNativeContext", 0);
     let cam = *unsafe { Box::from_raw(h as usize as *mut Rc<RefCell<Cam>>) };
     vm.ext.fw.camera.list.retain(|x| !Rc::ptr_eq(x, &cam));
-    let (previewing, peer) = { let mut c = cam.borrow_mut(); let p = c.previewing; c.previewing = false; c.last = None; (p, std::mem::take(&mut c.peer)) };
+    let (previewing, peer) = { let mut c = cam.borrow_mut(); let p = c.previewing; c.previewing = false; c.frame.clear(); (p, std::mem::take(&mut c.peer)) };
     if previewing { vm.host.camera_close(); }
     if peer != 0 { vm.drop_global(peer); }
     Ok(0)
@@ -109,12 +109,14 @@ pub fn tick(vm: &mut Vm) -> u64 {
         if !previewing || w == 0 || h == 0 { continue; }
         active = true;
         let need = w as usize * h as usize * 3 / 2;
-        let mut frame = vec![0u8; need];
+        let mut frame = { let mut b = c.borrow_mut(); if b.frame.len() != need { b.frame.resize(need, 0); } std::mem::take(&mut b.frame) };
         let n = vm.host.camera_read(&mut frame);
         if n >= need {
             if let Some(s) = preview { super::view::queue(vm, &s, nv21_to_bmp(&frame, w as usize, h as usize)); }
-            c.borrow_mut().last = Some(frame);
+        } else {
+            frame.clear();
         }
+        c.borrow_mut().frame = frame;
     }
     if active { 33_000_000 } else { u64::MAX }
 }
@@ -148,12 +150,12 @@ pub fn register(n: &mut Nats) {
         if !vm.host.camera_open(w, h) { return err("Ljava/lang/RuntimeException;", "startPreview failed"); }
         let (w, h) = vm.host.camera_size();
         let mut b = cam.borrow_mut();
-        b.w = w; b.h = h; b.previewing = true; b.last = None;
+        b.w = w; b.h = h; b.previewing = true; b.frame.clear();
         Ok(0)
     });
     n.n("_stopPreview", |vm, a| {
         if let Some(cam) = cam_of(vm, a) {
-            let was = { let mut b = cam.borrow_mut(); let w = b.previewing; b.previewing = false; b.last = None; w };
+            let was = { let mut b = cam.borrow_mut(); let w = b.previewing; b.previewing = false; b.frame.clear(); w };
             if was { vm.host.camera_close(); }
         }
         Ok(0)
@@ -174,13 +176,16 @@ pub fn register(n: &mut Nats) {
     n.n("native_cancelAutoFocus", |_, _| Ok(0));
     n.n("native_takePicture", |vm, a| {
         let Some(cam) = cam_of(vm, a) else { return err("Ljava/lang/RuntimeException;", "takePicture failed"); };
-        let (previewing, w, h, last, peer) = { let b = cam.borrow(); (b.previewing, b.w, b.h, b.last.clone(), b.peer) };
+        let (previewing, w, h, mut frame, peer) = { let mut b = cam.borrow_mut(); (b.previewing, b.w, b.h, std::mem::take(&mut b.frame), b.peer) };
         if !previewing || w == 0 || h == 0 { return err("Ljava/lang/RuntimeException;", "takePicture failed"); }
         let need = w as usize * h as usize * 3 / 2;
-        let nv = match last { Some(f) if f.len() >= need => f, _ => { let mut f = vec![0u8; need]; if vm.host.camera_read(&mut f) < need { return err("Ljava/lang/RuntimeException;", "takePicture failed"); } f } };
+        if frame.len() < need {
+            frame.resize(need, 0);
+            if vm.host.camera_read(&mut frame) < need { return err("Ljava/lang/RuntimeException;", "takePicture failed"); }
+        }
         let msg = a.u(1);
-        let jpeg = if msg & MSG_COMPRESSED_IMAGE != 0 { Some(jpeg_from_nv21(&nv, w as usize, h as usize)) } else { None };
-        { let mut b = cam.borrow_mut(); b.previewing = false; b.last = None; }
+        let jpeg = if msg & MSG_COMPRESSED_IMAGE != 0 { Some(jpeg_from_nv21(&frame, w as usize, h as usize)) } else { None };
+        { let mut b = cam.borrow_mut(); b.previewing = false; b.frame.clear(); }
         vm.host.camera_close();
         let weak = if peer == 0 { 0 } else { vm.globals[peer as usize] };
         if weak == 0 { return Ok(0); }

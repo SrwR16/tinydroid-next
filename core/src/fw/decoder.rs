@@ -124,7 +124,7 @@ pub fn register(n: &mut Nats) {
                 if tight { b.soon(); }
                 if again && end == End::Whole {
                     let to = b.fmt;
-                    b.px.from(d.to_vec(), Box::new(move |d| {
+                    b.px.from_shared(d.clone(), Box::new(move |d| {
                         let b = image::upright(image::decode_as(d, s, deep)?, held);
                         let b = if b.w != w || b.h != h { resize(Rc::new(b), w, h) } else { b };
                         Some(if to == Fmt::Rgb565 { convert(&b, to) } else { b })

@@ -320,6 +320,7 @@ impl Machine {
         if let Some(d) = crate::natives::bundle::icu(&mut vm) { crate::uchar::open(d); }
         vm.ext.fw.screen.set(c.w, c.h, c.dpi, if c.rgb565 { crate::gfx::paint::Fmt::Rgb565 } else { crate::gfx::paint::Fmt::Rgba });
         vm.ext.fw.ram_mb = c.ram_mb;
+        crate::gfx::paint::BUDGET.store((c.budget_mb as usize) << 20, std::sync::atomic::Ordering::Relaxed);
         vm.ext.fw.cache_dir = c.cache.clone();
         vm.ext.app_uid = 10085;
         let locales = crate::natives::world::spoken(crate::natives::bundle::data(&mut vm), &c.locale);

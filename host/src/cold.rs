@@ -56,7 +56,7 @@ const FLAGS: u8 = RO | FILE | MINE;
 /// still in the store.
 const COPY: u8 = RO;
 /// So many of them may be there at the same time.
-const OUT: usize = 2048;
+const OUT: usize = 1024; // about 4 MB of read-only photographs may stay open with a packed copy
 /// So long may one step pack: half of the time between two pictures. What is left has to wait for the next one.
 const DOSE: std::time::Duration = std::time::Duration::from_millis(8);
 /// So many pages are remembered that were needed when a rest ended.
