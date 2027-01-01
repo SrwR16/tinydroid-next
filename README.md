@@ -3,12 +3,24 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SrwR16/tinydroid-next/releases"><img src="https://img.shields.io/badge/releases-TinyDroid--Next-2747FF" alt="TinyDroid-Next releases"></a>
-  <a href="https://github.com/zhinea/tinydroid"><img src="https://img.shields.io/badge/fork%20of-Tinydroid-646AEF" alt="Fork of Tinydroid"></a>
-  <img src="https://img.shields.io/badge/license-noncommercial-D5FE00" alt="Noncommercial license">
-  <img src="https://img.shields.io/badge/Android-11%20(API%2030)-2747FF" alt="Android 11, API 30">
-  <img src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20Linux%20%C2%B7%20browser-2747FF" alt="Runs on Windows, Linux and in the browser">
+  <a href="https://github.com/SrwR16/tinydroid-next/releases"><img src="https://img.shields.io/badge/releases-TinyDroid--Next-4f7cff?style=for-the-badge&logo=github&logoColor=white" alt="TinyDroid-Next releases"></a>
+  <a href="https://github.com/zhinea/tinydroid"><img src="https://img.shields.io/badge/fork%20of-Tinydroid-8f6bff?style=for-the-badge" alt="Fork of Tinydroid"></a>
+  <img src="https://img.shields.io/badge/license-noncommercial-e4ff4c?style=for-the-badge" alt="Noncommercial license">
+  <img src="https://img.shields.io/badge/Android-11%20(API%2030)-16c8bc?style=for-the-badge&logo=android&logoColor=white" alt="Android 11, API 30">
+  <img src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20Linux%20%7C%20browser-ff5a9e?style=for-the-badge" alt="Runs on Windows, Linux and in the browser">
+  <img src="https://img.shields.io/badge/updates-Ed25519%20signed-4f7cff?style=for-the-badge" alt="Ed25519 signed update manifests">
 </p>
+<p align="center">
+  <a href="#what-this-fork-adds">Features</a> ·
+  <a href="#platform-support">Platforms</a> ·
+  <a href="#get-tinydroid-next">Download</a> ·
+  <a href="#using-the-new-hardware-support">Hardware</a> ·
+  <a href="#updating-tinydroid-next">Updater</a> ·
+  <a href="#under-the-hood">Architecture</a> ·
+  <a href="#license-and-commercial-use">License</a>
+</p>
+
+<img src="assets/divider-next.svg" alt="" width="100%">
 
 > [!IMPORTANT]
 > **TinyDroid-Next is a community fork of [Tinydroid](https://github.com/zhinea/tinydroid), originally created by [zhinea](https://github.com/zhinea) and the Tinydroid authors.** The original project deserves the credit for the runtime, the Android 11 integration and the memory design. This fork exists to add useful hardware and media support for users. It is non-commercial and does not sell licenses. The original license, notices and commercial contact stay with the original project.
@@ -69,7 +81,16 @@ The fork keeps the upstream core intact. The new APIs live at the host boundary 
 
 Releases are published at [SrwR16/tinydroid-next releases](https://github.com/SrwR16/tinydroid-next/releases). Release notes for this version are in [docs/releases/v0.12.0.md](docs/releases/v0.12.0.md).
 
-The update manifest is Ed25519 signed and verified by the updater before it is parsed. The program binaries are not Authenticode signed, so Windows may show "Windows protected your PC"; choose "More info", then "Run anyway". Verify the download against `SHA256SUMS` before running with `Get-FileHash .\tinydroid-v0.12.0.zip -Algorithm SHA256` or `certutil -hashfile tinydroid-v0.12.0.zip SHA256` on Windows, or `sha256sum -c SHA256SUMS` on Linux. [Why, and how to check](docs/usage.md#a-virus-warning).
+The update manifest is Ed25519 signed and verified by the updater before it is parsed. The program binaries are not Authenticode signed, so Windows may show "Windows protected your PC"; choose "More info", then "Run anyway". Verify the download against `SHA256SUMS` before running. [Why, and how to check](docs/usage.md#a-virus-warning).
+
+    # Windows PowerShell
+    Get-FileHash .\tinydroid-v0.12.0.zip -Algorithm SHA256
+
+    # Windows certutil
+    certutil -hashfile tinydroid-v0.12.0.zip SHA256
+
+    # Linux
+    sha256sum -c SHA256SUMS
 
 **Windows** (64-bit, Windows 10 1803 or newer): download the ZIP, unpack it into one folder, run the program and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown. [Why, and how to check](docs/usage.md#a-virus-warning).
 
@@ -158,7 +179,11 @@ The headless development build can run an APK and inspect it without a window:
 
 [Testing](docs/testing.md) lists the scripts and test switches. `make unit` runs the Rust tests. `make test` needs the system image.
 
+<img src="assets/divider-next.svg" alt="" width="100%">
+
 ## Updating TinyDroid-Next
+
+<img src="assets/updater-flow.svg" alt="Signed update flow: check manifest, verify Ed25519 signature, verify asset SHA256, apply through a helper, start healthy or roll back." width="100%">
 
 The manual update is the same contract as upstream Tinydroid: download the new program from the [fork releases](https://github.com/SrwR16/tinydroid-next/releases), close the running program, copy the new program into the same folder, and start it. The new program repairs the embedded Java files through `host/src/own.rs`, and `storage/` keeps apps, accounts and settings.
 
@@ -196,8 +221,9 @@ TinyDroid-Next keeps the upstream design: one process, one app at a time, and a 
 - **A small graphics and media stack.** OpenGL ES 3, software rendering, H.264 and H.265 decoding, sound playback and decoding, camera and microphone capture, and a compact Java UI toolkit.
 - **A host boundary that stays honest.** The core knows nothing about the operating system. Linux, Windows and browser hosts provide time, files, windows, sound and, where available, capture.
 - **Memory that is paid for only when used.** Untouched pages are packed, cold photos release their pixels, and the home screen stays around 5 to 6 MB.
+- **A signed update boundary.** Manifest signatures, asset size and SHA256 verification, helper replacement, health checks and rollback protect the program without touching apps, accounts or shared storage.
 
-The full design is in [docs/architecture.md](docs/architecture.md).
+The full design is in [docs/architecture.md](docs/architecture.md). The update design is in [docs/updater.md](docs/updater.md).
 
 ## What works and what does not
 
