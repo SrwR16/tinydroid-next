@@ -17,9 +17,12 @@ on:
           - minor
           - major
       publish:
-        description: 'Publish the release after all checks pass? Leave off for a build-and-test dry run'
-        type: boolean
-        default: false
+        description: 'Publish this release or only run a dry build and test?'
+        type: choice
+        default: dry-run
+        options:
+          - dry-run
+          - publish
 permissions: { contents: write }
 concurrency: { group: release, cancel-in-progress: false }
 env:
@@ -165,7 +168,7 @@ jobs:
       - name: commit the version bump for a published manual release and create the draft
         id: target
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "true" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "publish" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add host/Cargo.toml Cargo.lock host/win/tinydroid.rc host/win/tinydroid.manifest host/win/tinydroid.o
@@ -189,7 +192,7 @@ jobs:
 
   publish:
     needs: [plan, packages, windows]
-    if: needs.plan.outputs.skip != 'true' && (github.event_name == 'push' || inputs.publish)
+    if: needs.plan.outputs.skip != 'true' && inputs.publish == 'publish'
     runs-on: ubuntu-24.04
     env:
       TAG: ${{ needs.plan.outputs.tag }}
@@ -216,7 +219,7 @@ jobs:
   # only tried: the draft goes, whatever Windows said about it
   tried:
     needs: [plan, packages, windows]
-    if: always() && github.event_name != 'push' && !inputs.publish && needs.plan.outputs.skip == 'false' && needs.packages.result == 'success' && needs.windows.result == 'success' && needs.packages.outputs.tag != ''
+    if: always() && inputs.publish != 'publish' && needs.plan.outputs.skip == 'false' && needs.packages.result == 'success' && needs.windows.result == 'success' && needs.packages.outputs.tag != ''
     runs-on: ubuntu-24.04
     env: { TAG: '${{ needs.plan.outputs.tag }}' }
     steps:

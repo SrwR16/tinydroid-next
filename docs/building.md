@@ -140,13 +140,13 @@ What every start needs should lie on the same pages, because pages are what memo
 Releases are built manually from GitHub Actions. The Test workflow also runs manually or once a week on Monday at 03:17 UTC, not on every push.
 
 1. Open Actions, then Release, then Run workflow. Choose the version bump: `patch`, `minor`, or `major`. The workflow calculates the next version from the latest `v*` tag and updates `host/Cargo.toml`, `Cargo.lock`, `host/win/tinydroid.rc`, `host/win/tinydroid.manifest`, and the Windows resource object during the build.
-2. Leave `publish` off for a build-and-test dry run. The workflow builds the packages, verifies the signed manifest and `SHA256SUMS`, tests the Windows package on a real Windows runner, then deletes the draft and temporary tag. Nothing is committed.
-3. Check `publish` to release the version. After all checks pass, the workflow commits the version bump to `main`, creates the draft release with generated notes, tags it, and publishes it. A failed build deletes the draft and temporary tag.
+2. Choose `dry-run` for `publish` to build and test only. The workflow builds the packages, verifies the signed manifest and `SHA256SUMS`, tests the Windows package on a real Windows runner, then deletes the draft and temporary tag. Nothing is committed.
+3. Choose `publish` for `publish` to release the version. After all checks pass, the workflow commits the version bump to `main`, creates the draft release with generated notes, tags it, and publishes it. A failed build deletes the draft and temporary tag.
 4. On Windows, copy only the new program into the folder of the version before, and look whether apps and data are still there.
 
 ### Release notes
 
-`tools/releasenotes.py` collects commits since the previous tag, touched areas, diff stats, and any existing `docs/releases/<tag>.md`. When `publish` is enabled it sends a compact prompt to Token Harbor and writes the returned Markdown as the release message. Without a key, on dry runs, or when every configured model fails, it writes a deterministic changelog instead.
+`tools/releasenotes.py` collects commits since the previous tag, touched areas, diff stats, and any existing `docs/releases/<tag>.md`. When `publish` is set to `publish` it sends a compact prompt to Token Harbor and writes the returned Markdown as the release message. Without a key, on dry runs, or when every configured model fails, it writes a deterministic changelog instead.
 
 Token Harbor is the default endpoint:
 

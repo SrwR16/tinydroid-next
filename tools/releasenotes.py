@@ -90,7 +90,7 @@ Existing manual notes for this version, if any:
 {existing or "none"}
 
 Return only the body sections in Markdown. Do not include a top-level title,
-download table, credits section, or footer; the release template adds those.
+download table, credits, license terms, commercial contact, sponsor links, or footer.
 
 Use these rules:
 - Begin with `## Summary` and 2-3 sentences describing what changed for users.
@@ -101,6 +101,7 @@ Use these rules:
 - Distinguish verified behavior from code that is implemented but not live-tested on that platform.
 - Mention Linux, Windows, and browser only where changes relate to them.
 - No emojis, no em dashes, no marketing adjectives, and no filler.
+- Do not mention Tinydroid credit, licensing, commercial contact, or sponsors.
 """
 
 
@@ -135,7 +136,7 @@ def call_openai(prompt, model):
         "model": model,
         "temperature": 0.2,
         "messages": [
-            {"role": "system", "content": "You write accurate release notes for a non-commercial Android compatibility layer. Return Markdown only, with no top-level title or footer."},
+            {"role": "system", "content": "You write accurate release notes for an Android compatibility layer. Return Markdown only, with no top-level title or footer."},
             {"role": "user", "content": prompt},
         ],
     }).encode()
@@ -159,7 +160,7 @@ def call_anthropic(prompt):
         "model": model,
         "max_tokens": 1800,
         "temperature": 0.2,
-        "system": "You write accurate release notes for a non-commercial Android compatibility layer. Return Markdown only, with no top-level title or footer.",
+        "system": "You write accurate release notes for an Android compatibility layer. Return Markdown only, with no top-level title or footer.",
         "messages": [{"role": "user", "content": prompt}],
     }).encode()
     req = urllib.request.Request(
@@ -188,7 +189,7 @@ def fallback_body(tag, version, prev, commits, existing):
 def clean_body(body):
     body = strip_title(body or "").strip()
     # Do not let a generated body duplicate the fixed sections below.
-    for marker in ["\n## Downloads\n", "\n## Install or update\n", "\n## Verification\n", "\n## Credits and license\n"]:
+    for marker in ["\n## Downloads\n", "\n## Install or update\n", "\n## Verification\n"]:
         if marker in body:
             body = body.split(marker, 1)[0].strip()
     return body
@@ -201,13 +202,9 @@ def asset_table(tag, version):
         (f"tinydroid-v{version}-linux-x86_64.tar.xz", "Linux x86-64 package"),
         (f"tinydroid-v{version}.exe", "Windows program-only update asset"),
         (f"tinydroid-v{version}-linux-x86_64", "Linux program-only update asset"),
-        (f"tinydroid-v{version}-check.zip", "Windows self-check test apps for Check.cmd"),
         ("update.json", "Signed updater manifest"),
         ("update.json.sig", "Ed25519 signature for the updater manifest"),
-        ("SHA256SUMS", "SHA-256 checksums for all release files"),
-        ("LICENSE.txt", "Original PolyForm Noncommercial License text"),
-        ("NOTICE.txt", "Original notices and credits"),
-        ("openjdk-classes-src.tar.gz", "Source for OpenJDK classes used by the system image"),
+        ("SHA256SUMS", "SHA-256 checksums for the release files"),
     ]
     out = ["| Asset | Purpose |", "| --- | --- |"]
     for name, purpose in rows:
@@ -228,7 +225,6 @@ def render(tag, version, body):
     badges = [
         f"![Version {version}](https://img.shields.io/badge/version-{version}-4f7cff?style=flat-square)",
         "![Android 11 API 30](https://img.shields.io/badge/Android-11%20API%2030-16c8bc?style=flat-square)",
-        "![PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-e4ff4c?style=flat-square)",
         "![Ed25519 signed updates](https://img.shields.io/badge/updates-Ed25519%20signed-ff5a9e?style=flat-square)",
     ]
     out = []
@@ -251,10 +247,6 @@ def render(tag, version, body):
         "## Verification",
         "",
         "Release `update.json` is Ed25519 signed and verified against the pinned public key in the program before the updater parses it. Program binaries are not Authenticode code-signed. Verify downloads with `Get-FileHash` or `certutil` on Windows, or `sha256sum -c SHA256SUMS` on Linux.",
-        "",
-        "## Credits and license",
-        "",
-        "TinyDroid-Next is a non-commercial community fork of [Tinydroid](https://github.com/zhinea/tinydroid) by zhinea and the Tinydroid authors. The original PolyForm Noncommercial License 1.0.0 and NOTICE remain in force. Commercial licensing questions go to the original owner at fadla@biome.id.",
     ]
     return "\n".join(out).rstrip() + "\n"
 
