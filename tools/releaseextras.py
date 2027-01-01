@@ -80,7 +80,7 @@ VERIFICATION = f"""<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out-dir", type=Path, default=Path("assets/releases"))
+    ap.add_argument("--out-dir", type=Path, default=Path("assets/releases/shared"))
     args = ap.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "btn-windows.svg").write_text(BUTTON_WINDOWS, encoding="utf-8")

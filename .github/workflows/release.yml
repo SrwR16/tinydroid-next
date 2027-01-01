@@ -166,7 +166,7 @@ jobs:
         run: |
           rel="assets/releases/$TAG"
           python3 tools/releasebanner.py --version "$VERSION" --tag "$TAG" --out "$rel/release-note.svg"
-          python3 tools/releaseextras.py --out-dir "$rel"
+          python3 tools/releaseextras.py --out-dir assets/releases/shared
       - name: generate release notes body and highlights
         env:
           AI_API_KEY: "${{ secrets.AI_API_KEY }}"
@@ -191,7 +191,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "publish" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add host/Cargo.toml Cargo.lock host/win/tinydroid.rc host/win/tinydroid.manifest host/win/tinydroid.o "assets/releases/$TAG"
+            git add host/Cargo.toml Cargo.lock host/win/tinydroid.rc host/win/tinydroid.manifest host/win/tinydroid.o "assets/releases/$TAG" assets/releases/shared
             if git diff --cached --quiet; then
               echo "Version bump already committed."
             else

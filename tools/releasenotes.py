@@ -273,8 +273,8 @@ def raw_url(rel_path, ref, tag):
 
 def asset_buttons(tag, version, ref):
     base = f"{REPO_URL}/releases/download/{tag}"
-    win = raw_url(f"assets/releases/{tag}/btn-windows.svg", ref, tag)
-    lin = raw_url(f"assets/releases/{tag}/btn-linux.svg", ref, tag)
+    win = raw_url("assets/releases/shared/btn-windows.svg", ref, tag)
+    lin = raw_url("assets/releases/shared/btn-linux.svg", ref, tag)
     return "\n".join([
         '<p align="center">',
         f'  <a href="{base}/tinydroid-v{version}.zip"><img src="{win}" alt="Download for Windows 64-bit" height="52"></a>',
@@ -357,7 +357,7 @@ def render(tag, version, body, ref="", artwork=True):
         downloads += [asset_buttons(tag, version, ref), ""]
     downloads += [asset_table(tag, version, include_packages=not artwork)]
     out += [body.strip(), "", "## Downloads", ""] + downloads + [""]
-    verify = raw_url(f"assets/releases/{tag}/verification.svg", ref, tag)
+    verify = raw_url("assets/releases/shared/verification.svg", ref, tag)
     verification = []
     if artwork:
         verification += [
