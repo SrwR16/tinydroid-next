@@ -1,12 +1,12 @@
 <p align="center">
-  <picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/hero-mobile-dark.svg"><source media="(max-width: 600px)" srcset="assets/readme/hero-mobile.svg"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg"><img src="assets/readme/hero.svg" alt="Tinydroid Next mascot and logo. Android 11 apps without the phone. With Markor open, the Android Studio emulator uses 2,962 MB and Tinydroid uses 6 MB." width="100%"></picture>
+  <picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme-2027/hero-mobile-dark.svg"><source media="(max-width: 600px)" srcset="assets/readme-2027/hero-mobile.svg"><source media="(prefers-color-scheme: dark)" srcset="assets/readme-2027/hero-dark.svg"><img src="assets/readme-2027/hero.svg" alt="Tinydroid Next mascot and logo. Android 11 apps without the phone. With Markor open, the Android Studio emulator uses 2,962 MB and Tinydroid uses 6 MB." width="100%"></picture>
 </p>
 
 <p align="center">
-  <a href="#get-it"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/btn-get-dark.svg"><img src="assets/readme/btn-get.svg" alt="Get it" height="44"></picture></a>
-  <a href="#your-hardware-inside-android"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/btn-hardware-dark.svg"><img src="assets/readme/btn-hardware.svg" alt="New hardware" height="44"></picture></a>
-  <a href="#will-my-app-run"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/btn-apps-dark.svg"><img src="assets/readme/btn-apps.svg" alt="Will my app run?" height="44"></picture></a>
-  <a href="docs/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/btn-docs-dark.svg"><img src="assets/readme/btn-docs.svg" alt="Docs" height="44"></picture></a>
+  <a href="#get-it"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme-2027/btn-get-dark.svg"><img src="assets/readme-2027/btn-get.svg" alt="Get it" height="44"></picture></a>
+  <a href="#your-hardware-inside-android"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme-2027/btn-hardware-dark.svg"><img src="assets/readme-2027/btn-hardware.svg" alt="New hardware" height="44"></picture></a>
+  <a href="#will-my-app-run"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme-2027/btn-apps-dark.svg"><img src="assets/readme-2027/btn-apps.svg" alt="Will my app run?" height="44"></picture></a>
+  <a href="docs/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme-2027/btn-docs-dark.svg"><img src="assets/readme-2027/btn-docs.svg" alt="Docs" height="44"></picture></a>
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
 
 ## Where did the phone go?
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/stack-dark.svg"><img src="assets/readme/stack.svg" alt="An emulator stacks your app on Android system processes, a guest kernel, drivers and virtual hardware. Tinydroid runs everything in one process." width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme-2027/stack-dark.svg"><img src="assets/readme-2027/stack.svg" alt="An emulator stacks your app on Android system processes, a guest kernel, drivers and virtual hardware. Tinydroid runs everything in one process." width="100%"></picture>
 
 The AOSP 11 framework runs next to your app on a virtual machine written for Tinydroid. ARM64 libraries are translated to x86-64 as they run. Memory that nobody touches is packed until it is needed again.
 
@@ -37,7 +37,7 @@ An app in use takes more than an idle one: **25 MB on average** across 84 open-s
 
 ## Your hardware, inside Android
 
-<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/hardware-mobile-dark.svg"><source media="(max-width: 600px)" srcset="assets/readme/hardware-mobile.svg"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/hardware-dark.svg"><img src="assets/readme/hardware.svg" alt="Microphone, location, and camera are implemented on Linux, Windows, and the browser. Linux hardware is verified; Windows and browser paths are compiled and await live checks." width="100%"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme-2027/hardware-mobile-dark.svg"><source media="(max-width: 600px)" srcset="assets/readme-2027/hardware-mobile.svg"><source media="(prefers-color-scheme: dark)" srcset="assets/readme-2027/hardware-dark.svg"><img src="assets/readme-2027/hardware.svg" alt="Microphone, location, and camera are implemented on Linux, Windows, and the browser. Linux hardware is verified; Windows and browser paths are compiled and await live checks." width="100%"></picture>
 
 Apps ask for permission as they do on a phone.
 
@@ -142,7 +142,7 @@ You can build in WSL2, but the program does not start there. Windows and WebAsse
 
 ## Update without fear
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/updater-dark.svg"><img src="assets/readme/updater.svg" alt="Check the signed manifest, verify Ed25519, match size and SHA256, swap while keeping the previous program, roll back if the first start fails." width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme-2027/updater-dark.svg"><img src="assets/readme-2027/updater.svg" alt="Check the signed manifest, verify Ed25519, match size and SHA256, swap while keeping the previous program, roll back if the first start fails." width="100%"></picture>
 
 Use **Settings → Updates** on the home screen. Your apps and data are never touched. The Linux path works; the Windows path has not yet run on a real Windows machine.
 
@@ -165,7 +165,7 @@ The full design is in [updater.md](docs/updater.md).
 
 ## Will my app run?
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/apps-dark.svg"><img src="assets/readme/apps.svg" alt="Of 368 apps: 152 work, 17 work with limits, 179 start but mostly need an account, server or second device, 20 do not work." width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme-2027/apps-dark.svg"><img src="assets/readme-2027/apps.svg" alt="Of 368 apps: 152 work, 17 work with limits, 179 start but mostly need an account, server or second device, 20 do not work." width="100%"></picture>
 
 Android views, Jetpack Compose, Flutter, React Native, WebView, and C or C++ apps are all in scope. [See every app tried](docs/apps.md).
 
@@ -264,5 +264,5 @@ Noncommercial, under the original [PolyForm Noncommercial License 1.0.0](LICENSE
 Android system files and some libraries have their own licenses, listed in [NOTICE](NOTICE). Android is a trademark of Google LLC. These projects are independent and have no connection with Google.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/footer-dark.svg"><img src="assets/readme/footer.svg" alt="The Tinydroid mascot. Drag an APK in and use the app." width="100%"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme-2027/footer-dark.svg"><img src="assets/readme-2027/footer.svg" alt="The Tinydroid mascot. Drag an APK in and use the app." width="100%"></picture>
 </p>
