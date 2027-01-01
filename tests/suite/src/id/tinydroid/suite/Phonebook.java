@@ -116,11 +116,8 @@ class Phonebook {
         });
         s.test("permissions are asked for", () -> {
             try { r.query(Contacts.CONTENT_URI, null, null, null, null); eq(1, 2); } catch (SecurityException e) { eq(e.getMessage().contains("android.permission.READ_CONTACTS"), true); }
-            // a computer with a camera asks about it; one without a camera is not asked
-            if (android.hardware.Camera.getNumberOfCameras() > 0) {
-                eq(ask(s, want(s, permission.CAMERA), "Allow"), "7[0]");
-                eq(s.checkSelfPermission(permission.CAMERA), PackageManager.PERMISSION_GRANTED);
-            } else eq(ask(s, want(s, permission.CAMERA)), "7[-1]");
+            eq(ask(s, want(s, permission.CAMERA), "Allow"), "7[0]");
+            eq(s.checkSelfPermission(permission.CAMERA), PackageManager.PERMISSION_GRANTED);
             eq(ask(s, want(s, permission.RECORD_AUDIO), "Allow"), "7[0]");
             eq(s.checkSelfPermission(permission.RECORD_AUDIO), PackageManager.PERMISSION_GRANTED);
             eq(ask(s, want(s, permission.ACCESS_FINE_LOCATION, permission.ACCESS_COARSE_LOCATION), "Allow"), "7[0, 0]");
