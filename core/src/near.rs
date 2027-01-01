@@ -93,6 +93,45 @@ pub fn came(vm: &mut Vm, files: &[u32]) {
         vm.near.own = vm.host.vault(&vm.near.name, None).and_then(|b| read(&b)).unwrap_or_default();
     }
     for d in files { apply(&vm.near.own, &mut vm.dexes[*d as usize]); }
+    if vm.near.own.is_empty() { seed_profile(vm, files); }
+}
+/// First start: take the hot methods and their classes from assets/dexopt/baseline.prof.
+fn seed_profile(vm: &mut Vm, files: &[u32]) {
+    let Some(first) = files.first().copied() else { return };
+    let Some(apk) = vm.dexes[first as usize].name.split('!').next().map(str::to_string) else { return };
+    let Some(z) = crate::zip::Zip::open(vm, &apk) else { return };
+    let Some(prof) = z.read("assets/dexopt/baseline.prof").and_then(|b| crate::dj::warm::profile(&b)) else { return };
+    for f in prof {
+        let Some(dex) = files.iter().map(|d| *d as usize).find(|&i| {
+            let d = &vm.dexes[i];
+            if d.loader == 0 || d.n_methods != f.methods { return false; }
+            let entry = d.name.strip_prefix(&apk).and_then(|n| n.strip_prefix('!'));
+            entry.and_then(|n| z.entry(n)).map_or(false, |e| e.crc == f.sum) || sum(d) == f.sum
+        }) else { continue };
+        let d = &mut vm.dexes[dex];
+        let mut classes = std::collections::HashSet::new();
+        for (i, _) in &f.hot {
+            let i = *i as u32;
+            if i >= d.n_methods { continue; }
+            mark(d, 1, i);
+            classes.insert(d.method_id(i).0);
+        }
+        if !classes.is_empty() {
+            for c in 0..d.n_classes {
+                let def = d.class_def(c);
+                if classes.contains(&def.type_idx) { mark(d, 0, c); }
+            }
+        }
+    }
+}
+fn mark(d: &mut Dex, kind: usize, idx: u32) {
+    let w = idx as usize >> 6;
+    if w >= d.near[kind].len() {
+        let mut v = d.near[kind].to_vec();
+        v.resize(w + 16, 0);
+        d.near[kind] = v.into_boxed_slice();
+    }
+    d.near[kind][w] |= 1 << (idx & 63);
 }
 fn apply(l: &[Part], d: &mut Dex) {
     let s = sum(d);

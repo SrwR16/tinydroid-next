@@ -15,7 +15,7 @@
 //! leaves rbx as it was, and the result in rax, whatever kind it is; all other registers are lost.
 pub mod gen;
 pub mod kept;
-mod warm;
+pub(crate) mod warm;
 pub use warm::ahead;
 use crate::a64::jit::x86::*;
 use crate::answers::{FIELD, METHOD, STATIC, TYPE};

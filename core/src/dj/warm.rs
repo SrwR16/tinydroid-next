@@ -327,10 +327,10 @@ fn brought(vm: &mut Vm) -> bool {
 }
 /// What a profile says about one DEX file: its checksum, how many methods it has, and the hot ones: are they needed after the start?
 #[derive(Debug, PartialEq)]
-struct Brought { sum: u32, methods: u32, hot: Vec<(u16, bool)> }
+pub(crate) struct Brought { pub(crate) sum: u32, pub(crate) methods: u32, pub(crate) hot: Vec<(u16, bool)> }
 /// Baseline Profiles of Android, version 010: for each file first a line about it, then its hot methods, each with the classes that were seen at its calls,
 /// the classes to load, and two bits for each method: needed for the start, and after it.
-fn profile(b: &[u8]) -> Option<Vec<Brought>> {
+pub(crate) fn profile(b: &[u8]) -> Option<Vec<Brought>> {
     struct R<'a>(&'a [u8]);
     impl<'a> R<'a> {
         fn take(&mut self, n: usize) -> Option<&'a [u8]> { if n > self.0.len() { return None; } let (a, b) = self.0.split_at(n); self.0 = b; Some(a) }
