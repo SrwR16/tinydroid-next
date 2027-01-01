@@ -137,14 +137,25 @@ What every start needs should lie on the same pages, because pages are what memo
 
 ## Making a release
 
-1. Raise the version in `host/Cargo.toml`, `host/win/tinydroid.rc` (there also in the form `0,12,0,0`) and `host/win/tinydroid.manifest`. Then make the resource file again:
+Releases are built manually from GitHub Actions. The Test workflow also runs manually or once a week on Monday at 03:17 UTC, not on every push.
 
-       cd host/win && python3 -m ziglang rc /:auto-includes none /:output-format coff /:target x64 tinydroid.rc tinydroid.o
-
-2. Run all tests ([testing.md](testing.md)). If a library has another version now, or the image has changed, correct `NOTICE`. Describe the release in `docs/releases/v<version>.md`.
-3. Push to `main`. `.github/workflows/release.yml` reads the version from `host/Cargo.toml`; if that version has no release yet, it builds both packages from nothing, verifies the signed update manifest, checksums and tests the Windows package on a real Windows runner, and only after all of that creates the tag and publishes the release. If the build or check fails, no draft release or auto-created tag is left behind. You can also push an explicit tag (`git tag v0.12.0 && git push origin v0.12.0`) or try a branch without publishing: `gh workflow run release.yml --ref <branch> -f publish=false`; its version must not have a release yet.
-
-   `tools/release.sh OUT` makes the same files on a computer of your own. Try them, and publish them with GitHub's tool:
-
-       gh release create v0.12.0 --title "TinyDroid-Next 0.12.0" --notes-file docs/releases/v0.12.0.md OUT/*
+1. Open Actions, then Release, then Run workflow. Choose the version bump: `patch`, `minor`, or `major`. The workflow calculates the next version from the latest `v*` tag and updates `host/Cargo.toml`, `Cargo.lock`, `host/win/tinydroid.rc`, `host/win/tinydroid.manifest`, and the Windows resource object during the build.
+2. Leave `publish` off for a build-and-test dry run. The workflow builds the packages, verifies the signed manifest and `SHA256SUMS`, tests the Windows package on a real Windows runner, then deletes the draft and temporary tag. Nothing is committed.
+3. Check `publish` to release the version. After all checks pass, the workflow commits the version bump to `main`, creates the draft release with generated notes, tags it, and publishes it. A failed build deletes the draft and temporary tag.
 4. On Windows, copy only the new program into the folder of the version before, and look whether apps and data are still there.
+
+### Release notes
+
+`tools/releasenotes.py` collects commits since the previous tag, touched areas, diff stats, and any existing `docs/releases/<tag>.md`. When `publish` is enabled it can send a compact prompt to an AI API. Without a key or on dry runs it writes a deterministic changelog instead.
+
+Configure one provider with repository secrets and variables:
+
+- OpenAI-compatible APIs: add `AI_API_KEY` as a secret and set `AI_MODEL` as a repository variable. Optional `AI_API_BASE` defaults to `https://api.openai.com/v1`.
+- OpenRouter, Groq, or Gemini OpenAI-compatible endpoints: add `AI_API_KEY`, set `AI_API_BASE` to that provider's OpenAI-compatible URL, and set `AI_MODEL`.
+- Anthropic: add `ANTHROPIC_API_KEY` as a secret and optional `ANTHROPIC_MODEL` as a variable.
+
+The API is called once only for a real published manual release. Keys stay in secrets and are never printed. If the request fails, the release uses the fallback changelog instead of blocking publication.
+
+`tools/release.sh OUT` makes the same files on a computer of your own. Try them, and publish them with GitHub's tool:
+
+    gh release create v0.12.0 --title "TinyDroid-Next 0.12.0" --notes-file docs/releases/v0.12.0.md OUT/*
