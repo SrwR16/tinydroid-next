@@ -12,8 +12,6 @@ unzip -p "$O/tinydroid-$V.zip" "tinydroid-windows/tinydroid-$V.exe" > "$O/tinydr
 tar -xJf "$O/tinydroid-$V-linux-x86_64.tar.xz" -O tinydroid-linux-x86_64/tinydroid > "$O/tinydroid-$V-linux-x86_64"; chmod +x "$O/tinydroid-$V-linux-x86_64"
 # the packages have these in them, the program alone does not
 cp LICENSE "$O/LICENSE.txt"; cp NOTICE "$O/NOTICE.txt"
-# optional Authenticode signing after packaging and before hashes/manifest
-python3 tools/signwin.py "$O/tinydroid-$V.exe" "$O/tinydroid-$V.zip"
 key="${TINYDROID_UPDATE_KEY:-}"
 cleanup=""
 if [ -z "$key" ] && [ -n "${TINYDROID_UPDATE_KEY_PEM:-}" ]; then

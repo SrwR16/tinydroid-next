@@ -74,7 +74,7 @@ The fork keeps the upstream core intact. New APIs live at the host boundary and 
 
 Releases are published at [SrwR16/tinydroid-next releases](https://github.com/SrwR16/tinydroid-next/releases). The current fork release notes are in [docs/releases/v0.12.0.md](docs/releases/v0.12.0.md).
 
-**Windows** (64-bit, Windows 10 1803 or newer): download the ZIP, unpack it into one folder, run the program and drag an APK into the window. Unless the Windows signing secrets are configured, the executable is **not Authenticode code-signed**, so Windows may warn that the publisher is unknown. [Why, and how to check](docs/usage.md#a-virus-warning), and [how to sign releases](docs/signing.md).
+**Windows** (64-bit, Windows 10 1803 or newer): download the ZIP, unpack it into one folder, run the program and drag an APK into the window. The executable itself is **not Authenticode code-signed**, so Windows may warn that the publisher is unknown. [Why, and how to check](docs/usage.md#a-virus-warning).
 
 **Linux** (x86-64): unpack the `.tar.xz` from the same place or [build it](docs/building.md), then run:
 
@@ -87,7 +87,7 @@ Open http://localhost:8080. To use the native window instead, run `./tinydroid`.
 The fork keeps the upstream statistics behaviour and opt-out. [What is sent, and how to turn it off](docs/privacy.md)
 
 > [!NOTE]
-> **Signing:** release **update manifests** are signed with Ed25519 (`update.json.sig`) and verified against the public key compiled into the program. The **program binaries are not Authenticode code-signed by default**; the signed manifest and `SHA256SUMS` protect the updater, while Windows SmartScreen may still warn on first download. Authenticode signing is supported when `WINDOWS_CERT_PFX_BASE64` and `WINDOWS_CERT_PASSWORD` are configured as GitHub secrets. [How to sign](docs/signing.md)
+> **Signing:** release **update manifests** are signed with Ed25519 (`update.json.sig`) and verified against the public key compiled into the program. The **program binaries are not code-signed**; the signed manifest and `SHA256SUMS` protect the updater, while Windows SmartScreen may still warn on first download.
 
 ## 🎛 Using the new hardware support
 

@@ -45,10 +45,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
-      - name: install osslsigncode when Windows signing is configured
-        run: if [ -n "$WINDOWS_CERT_PFX_BASE64" ]; then sudo apt-get install -yq osslsigncode; fi
-        env:
-          WINDOWS_CERT_PFX_BASE64: "${{ secrets.WINDOWS_CERT_PFX_BASE64 }}"
       - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
       - run: bash tools/dev/setup.sh -y
       # the key for the statistics (docs/privacy.md); a fork has none, and its packages neither say nor send anything
@@ -56,8 +52,6 @@ jobs:
         env:
           TINYDROID_STATS: "${{ secrets.TINYDROID_STATS }}"
           TINYDROID_UPDATE_KEY_PEM: "${{ secrets.TINYDROID_UPDATE_KEY }}"
-          WINDOWS_CERT_PFX_BASE64: "${{ secrets.WINDOWS_CERT_PFX_BASE64 }}"
-          WINDOWS_CERT_PASSWORD: "${{ secrets.WINDOWS_CERT_PASSWORD }}"
       - name: verify the release manifest and signatures
         run: |
           python3 tools/checkupdate.py out/update.json out/update.json.sig
