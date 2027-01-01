@@ -64,6 +64,10 @@ An APK at the end is opened for this run, without being installed. Without optio
 | `--log 2..7` | The least important message in the log: 2 is everything, 7 almost nothing. |
 | `--prop NAME=VALUE` | Sets a system property for this run. Only names that begin with `debug.` or `log.` are accepted. |
 | `--check [FILE]` | Only on Windows: tries all parts of Tinydroid on this computer, see [usage](../../docs/usage.md#when-something-goes-wrong). |
+| `--check-update` | Asks the public GitHub release feed for the newest signed TinyDroid-Next release and writes `storage/update/check.txt`. |
+| `--download-update` | Checks, then downloads and verifies the signed program-only asset into `storage/update/`; it does not apply it. |
+| `--apply-update` | Starts the update helper and exits; after the program closes, the helper swaps in the verified update and rolls back if the first start is not healthy. |
+| `--rollback` | Starts the helper to restore `<program>.previous` after the program closes. |
 | `--link ADDRESS` | Not for you: the browser of the computer uses it to bring an address to an app that waits for one. |
 | `--help`, `-h` | Lists the options. |
 

@@ -38,6 +38,7 @@ jobs:
         with: { fetch-depth: 0 }
       - id: version
         run: |
+          echo "Release input: event=$GITHUB_EVENT_NAME bump=${{ inputs.bump }} publish=${{ inputs.publish }}"
           git fetch --tags --force
           # Clear drafts left by a canceled or failed run so a retry works.
           gh release list --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName' | while IFS= read -r d; do

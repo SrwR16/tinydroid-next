@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Generate release notes from the git history since the previous tag.
+"""Generate a branded Markdown release message from git history since the last tag.
 
-If AI is enabled and an API key is configured, sends a compact change summary to
-an OpenAI-compatible chat endpoint or Anthropic Messages API. Otherwise writes a
-structured changelog using the same change data. The output is Markdown.
+Uses Token Harbor by default with the free models deepseek-v4.1-flash:free and
+mimo-v2.6-flash:free. Falls back to a deterministic changelog if no key is set,
+the release is a dry run, or every configured model fails.
 """
 import argparse
 import json
@@ -11,12 +11,14 @@ import os
 import re
 import subprocess
 import sys
-import urllib.error
 import urllib.request
 from pathlib import Path
 
 PROJECT = "TinyDroid-Next"
-REPO = "https://github.com/SrwR16/tinydroid-next"
+REPO = "SrwR16/tinydroid-next"
+REPO_URL = f"https://github.com/{REPO}"
+DEFAULT_BASE = "https://tokenharbor.ai/v1"
+DEFAULT_MODELS = ["deepseek-v4.1-flash:free", "mimo-v2.6-flash:free"]
 
 
 def git(*args):
@@ -35,6 +37,13 @@ def commit_range(prev, tag):
     return tag if git("rev-parse", "-q", "--verify", tag) else "HEAD"
 
 
+def strip_title(text):
+    lines = text.strip().splitlines()
+    if lines and lines[0].startswith("# "):
+        lines = lines[1:]
+    return "\n".join(lines).strip()
+
+
 def collect(tag, version, prev):
     rng = commit_range(prev, tag)
     log = git("log", rng, "--no-merges", "--pretty=format:%h%x09%s%x09%b%x1e")
@@ -51,13 +60,14 @@ def collect(tag, version, prev):
         if subject.startswith("Release v"):
             continue
         commits.append({"sha": sha, "subject": subject, "body": body[:800]})
-    stat = git("diff", "--stat", f"{prev}..HEAD" if prev else "HEAD~20..HEAD") if prev else ""
-    files = git("diff", "--name-only", f"{prev}..HEAD" if prev else "HEAD~20..HEAD").splitlines()
+    diff_range = f"{prev}..HEAD" if prev else "HEAD~20..HEAD"
+    stat = git("diff", "--stat", diff_range)
+    files = git("diff", "--name-only", diff_range).splitlines()
     areas = sorted({f.split("/")[0] for f in files if "/" in f and not f.startswith(".")})
     existing = ""
     note = Path("docs/releases") / f"{tag}.md"
     if note.is_file():
-        existing = note.read_text(encoding="utf-8")[:12000]
+        existing = strip_title(note.read_text(encoding="utf-8"))[:12000]
     return commits, stat, areas, existing
 
 
@@ -66,7 +76,7 @@ def build_prompt(commits, stat, areas, existing, prev, tag, version):
     changes = "\n".join(lines) or "- No commits found."
     return f"""Write release notes for {PROJECT} {version} ({tag}).
 
-Repository: {REPO}
+Repository: {REPO_URL}
 Previous release: {prev or "none"}
 Areas touched: {", ".join(areas) or "many"}
 
@@ -79,19 +89,19 @@ Diff stat:
 Existing manual notes for this version, if any:
 {existing or "none"}
 
-Write clear Markdown for the GitHub release body. Rules:
-- Start with a short 2-3 sentence summary of what this release changes for users.
-- Use short sections such as Highlights, Fixes, Updater, Verification, and Known limits only when supported by the changes.
-- State only facts from the commits and notes. Do not invent features, versions, dates, or test results.
-- Mention breaking changes or migration steps explicitly when present.
-- Mention Linux, Windows, and browser only where the changes relate to them.
-- Keep it concise, specific, and readable. Avoid marketing adjectives, emojis, em dashes, and filler.
-- End with a short note that {PROJECT} is a non-commercial fork of Tinydroid and that official binaries are unsigned while update manifests are Ed25519 signed.
+Return only the body sections in Markdown. Do not include a top-level title,
+download table, credits section, or footer; the release template adds those.
+
+Use these rules:
+- Begin with `## Summary` and 2-3 sentences describing what changed for users.
+- Then use only the sections that the commits support: `## Highlights`, `## Fixes`, `## Updates`, `## Verification`, `## Known limits`.
+- Keep it concise: at most 12 bullet points across all sections.
+- Prefer user-visible behavior and compatibility changes over internal refactors.
+- State only facts in the commits and notes. Do not invent features, versions, dates, tests, or platform support.
+- Distinguish verified behavior from code that is implemented but not live-tested on that platform.
+- Mention Linux, Windows, and browser only where changes relate to them.
+- No emojis, no em dashes, no marketing adjectives, and no filler.
 """
-
-
-DEFAULT_BASE = "https://tokenharbor.ai/v1"
-DEFAULT_MODELS = ["deepseek-v4.1-flash:free", "mimo-v2.6-flash:free"]
 
 
 def api_key():
@@ -118,7 +128,6 @@ def models():
 
 
 def call_openai(prompt, model):
-    base = api_base()
     key = api_key()
     if not key:
         return None
@@ -126,12 +135,12 @@ def call_openai(prompt, model):
         "model": model,
         "temperature": 0.2,
         "messages": [
-            {"role": "system", "content": "You write accurate release notes for an open-source Android compatibility layer. Return Markdown only."},
+            {"role": "system", "content": "You write accurate release notes for a non-commercial Android compatibility layer. Return Markdown only, with no top-level title or footer."},
             {"role": "user", "content": prompt},
         ],
     }).encode()
     req = urllib.request.Request(
-        f"{base}/chat/completions",
+        f"{api_base()}/chat/completions",
         data=body,
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         method="POST",
@@ -150,7 +159,7 @@ def call_anthropic(prompt):
         "model": model,
         "max_tokens": 1800,
         "temperature": 0.2,
-        "system": "You write accurate release notes for an open-source Android compatibility layer. Return Markdown only.",
+        "system": "You write accurate release notes for a non-commercial Android compatibility layer. Return Markdown only, with no top-level title or footer.",
         "messages": [{"role": "user", "content": prompt}],
     }).encode()
     req = urllib.request.Request(
@@ -164,32 +173,90 @@ def call_anthropic(prompt):
     return "\n".join(block.get("text", "") for block in data.get("content", []) if block.get("type") == "text").strip()
 
 
-def fallback(tag, version, prev, commits, stat, existing):
-    out = [f"## {PROJECT} {version}", ""]
-    out.append(f"Changes since {prev}." if prev else "Initial release notes.")
-    out.append("")
+def fallback_body(tag, version, prev, commits, existing):
     if existing:
-        out.append(existing.strip())
-        out.append("")
+        return strip_title(existing)
+    out = ["## Summary", "", f"Changes since {prev}." if prev else "Release notes for this version.", "", "## Changes", ""]
+    if commits:
+        for c in commits:
+            out.append(f"- {c['subject']} ({c['sha']})")
     else:
-        out.append("### Changes")
-        out.append("")
-        if commits:
-            for c in commits:
-                out.append(f"- {c['subject']} ({c['sha']})")
-        else:
-            out.append("- No recorded changes.")
-        out.append("")
-    if stat:
-        out.append("### Changed files")
-        out.append("")
-        out.append("```text")
-        out.append(stat[-4000:])
-        out.append("```")
-        out.append("")
-    out.append(f"{PROJECT} is a non-commercial fork of Tinydroid. Program binaries are unsigned; update manifests are Ed25519 signed.")
-    out.append("")
+        out.append("- No recorded changes.")
+    return "\n".join(out).strip()
+
+
+def clean_body(body):
+    body = strip_title(body or "").strip()
+    # Do not let a generated body duplicate the fixed sections below.
+    for marker in ["\n## Downloads\n", "\n## Install or update\n", "\n## Verification\n", "\n## Credits and license\n"]:
+        if marker in body:
+            body = body.split(marker, 1)[0].strip()
+    return body
+
+
+def asset_table(tag, version):
+    base = f"{REPO_URL}/releases/download/{tag}"
+    rows = [
+        (f"tinydroid-v{version}.zip", "Windows 64-bit package"),
+        (f"tinydroid-v{version}-linux-x86_64.tar.xz", "Linux x86-64 package"),
+        (f"tinydroid-v{version}.exe", "Windows program-only update asset"),
+        (f"tinydroid-v{version}-linux-x86_64", "Linux program-only update asset"),
+        (f"tinydroid-v{version}-check.zip", "Windows self-check test apps for Check.cmd"),
+        ("update.json", "Signed updater manifest"),
+        ("update.json.sig", "Ed25519 signature for the updater manifest"),
+        ("SHA256SUMS", "SHA-256 checksums for all release files"),
+        ("LICENSE.txt", "Original PolyForm Noncommercial License text"),
+        ("NOTICE.txt", "Original notices and credits"),
+        ("openjdk-classes-src.tar.gz", "Source for OpenJDK classes used by the system image"),
+    ]
+    out = ["| Asset | Purpose |", "| --- | --- |"]
+    for name, purpose in rows:
+        out.append(f"| [`{name}`]({base}/{name}) | {purpose} |")
     return "\n".join(out)
+
+
+def hero_url(tag):
+    root = Path(__file__).resolve().parent.parent
+    candidates = sorted(root.glob("assets/readme*/hero.svg"))
+    if not candidates:
+        return ""
+    return f"https://raw.githubusercontent.com/{REPO}/{tag}/{candidates[-1].relative_to(root).as_posix()}"
+
+
+def render(tag, version, body):
+    hero = hero_url(tag)
+    badges = [
+        f"![Version {version}](https://img.shields.io/badge/version-{version}-4f7cff?style=flat-square)",
+        "![Android 11 API 30](https://img.shields.io/badge/Android-11%20API%2030-16c8bc?style=flat-square)",
+        "![PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-e4ff4c?style=flat-square)",
+        "![Ed25519 signed updates](https://img.shields.io/badge/updates-Ed25519%20signed-ff5a9e?style=flat-square)",
+    ]
+    out = []
+    if hero:
+        out += [
+            '<p align="center">',
+            f'  <img src="{hero}" alt="TinyDroid-Next" width="100%">',
+            '</p>',
+            "",
+        ]
+    out += ['<p align="center">', "  " + " ".join(badges), '</p>', ""]
+    out += [body.strip(), "", "## Downloads", "", asset_table(tag, version), ""]
+    out += [
+        "## Install or update",
+        "",
+        "- **Windows:** unpack the ZIP, run the program, and drag in an APK. If SmartScreen warns because the binary is unsigned, choose \"More info\", then \"Run anyway\". Verify the download against `SHA256SUMS` first.",
+        "- **Linux:** unpack the `.tar.xz` and run `./tinydroid --serve 8080 --net`, or `./tinydroid` for the native window.",
+        "- **In the app:** open Home screen, then Settings, then Updates to check, install, or roll back a signed release.",
+        "",
+        "## Verification",
+        "",
+        "Release `update.json` is Ed25519 signed and verified against the pinned public key in the program before the updater parses it. Program binaries are not Authenticode code-signed. Verify downloads with `Get-FileHash` or `certutil` on Windows, or `sha256sum -c SHA256SUMS` on Linux.",
+        "",
+        "## Credits and license",
+        "",
+        "TinyDroid-Next is a non-commercial community fork of [Tinydroid](https://github.com/zhinea/tinydroid) by zhinea and the Tinydroid authors. The original PolyForm Noncommercial License 1.0.0 and NOTICE remain in force. Commercial licensing questions go to the original owner at fadla@biome.id.",
+    ]
+    return "\n".join(out).rstrip() + "\n"
 
 
 def main():
@@ -202,35 +269,36 @@ def main():
     args = ap.parse_args()
     prev = args.previous or previous_tag(args.tag)
     commits, stat, areas, existing = collect(args.tag, args.version, prev)
-    notes = None
+    body = None
     if args.use_ai:
         prompt = build_prompt(commits, stat, areas, existing, prev, args.tag, args.version)
         if api_key():
             for model in models():
                 try:
-                    notes = call_openai(prompt, model)
+                    body = call_openai(prompt, model)
                 except Exception as e:
                     print(f"releasenotes: model {model} failed: {e}", file=sys.stderr)
-                    notes = None
+                    body = None
                     continue
-                if notes:
+                if body:
                     print(f"releasenotes: generated with {api_base()} model {model}")
                     break
         elif os.environ.get("ANTHROPIC_API_KEY"):
             try:
-                notes = call_anthropic(prompt)
+                body = call_anthropic(prompt)
             except Exception as e:
                 print(f"releasenotes: Anthropic request failed, using fallback: {e}", file=sys.stderr)
-                notes = None
-            if notes:
+                body = None
+            if body:
                 print("releasenotes: generated with Anthropic")
         else:
             print("releasenotes: no AI key configured, using fallback", file=sys.stderr)
-    if not notes:
-        notes = fallback(args.tag, args.version, prev, commits, stat, existing)
-        print("releasenotes: generated fallback notes")
+    if not body:
+        body = fallback_body(args.tag, args.version, prev, commits, existing)
+        print("releasenotes: generated fallback notes", file=sys.stderr)
+    notes = render(args.tag, args.version, clean_body(body))
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(notes.rstrip() + "\n", encoding="utf-8")
+    args.out.write_text(notes, encoding="utf-8")
     print(args.out)
 
 
