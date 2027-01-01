@@ -137,6 +137,8 @@ What every start needs should lie on the same pages, because pages are what memo
 
 ## Making a release
 
+See [signing.md](signing.md) for optional Windows Authenticode signing with repository secrets.
+
 1. Raise the version in `host/Cargo.toml`, `host/win/tinydroid.rc` (there also in the form `0,12,0,0`) and `host/win/tinydroid.manifest`. Then make the resource file again:
 
        cd host/win && python3 -m ziglang rc /:auto-includes none /:output-format coff /:target x64 tinydroid.rc tinydroid.o
