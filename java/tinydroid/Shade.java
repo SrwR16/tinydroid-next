@@ -11,6 +11,7 @@ import android.util.Log;
 import android.view.*;
 import android.widget.*;
 import java.util.List;
+import java.util.Objects;
 
 import static tinydroid.Sys.tr;
 
@@ -54,7 +55,16 @@ final class Shade {
             GradientDrawable g = new GradientDrawable(); g.setColor(Color.WHITE); g.setCornerRadius(dp(14));
             f.setBackground(g); f.setClipToOutline(true);
             f.setForeground(new RippleDrawable(ColorStateList.valueOf(0x22000000), null, new ColorDrawable(-1)));
-            try { f.addView(look(s.getNotification()).apply(c, f, (v, p, r) -> act(v, p, r))); } catch (RuntimeException e) { Log.w("tinydroid", "notification: " + e); TextView t = new TextView(c); t.setText(String.valueOf(s.getNotification().extras.getCharSequence(Notification.EXTRA_TITLE))); t.setPadding(dp(16), dp(16), dp(16), dp(16)); f.addView(t); }
+            Notification note = s.getNotification();
+            View view = null;
+            if (Objects.equals(s.getPackageName(), c.getPackageName())) try {
+                RemoteViews r = look(note);
+                // a view from another app cannot be inflated with the resources here
+                if (r != null && r.getPackage() != null && !r.getPackage().equals(c.getPackageName())) r = null;
+                if (r != null) view = r.apply(c, f, (v, p, res) -> act(v, p, res));
+            } catch (RuntimeException e) { Log.w("tinydroid", "notification: " + e); }
+            if (view == null) view = plain(note);
+            f.addView(view);
             f.setOnClickListener(v -> tap(s));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(8);
             l.addView(f, p);
@@ -72,12 +82,40 @@ final class Shade {
         RemoteViews r = n.bigContentView != null ? n.bigContentView : b.createBigContentView();
         return r != null ? r : n.contentView != null ? n.contentView : b.createContentView();
     }
+    /** What a notification says without its own views, for one from another app or when its views cannot be used. */
+    private View plain(Notification n) {
+        LinearLayout v = new LinearLayout(c);
+        v.setOrientation(LinearLayout.VERTICAL); v.setPadding(dp(16), dp(14), dp(16), dp(14));
+        CharSequence title = n.extras == null ? null : n.extras.getCharSequence(Notification.EXTRA_TITLE);
+        CharSequence text = n.extras == null ? null : n.extras.getCharSequence(Notification.EXTRA_TEXT);
+        if (text == null && n.extras != null) text = n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
+        if (title == null) title = n.tickerText;
+        if (title != null) {
+            TextView t = new TextView(c); t.setText(title); t.setTextColor(0xff17233d); t.setTextSize(16); t.setTypeface(Typeface.create("sans-serif-medium", 0));
+            v.addView(t);
+        }
+        if (text != null) {
+            TextView t = new TextView(c); t.setText(text); t.setTextColor(0xff4a5a78); t.setTextSize(14);
+            v.addView(t);
+        }
+        return v;
+    }
     private void tap(StatusBarNotification s) {
         Notification n = s.getNotification();
-        if (n.contentIntent == null) return;
+        Intent simple = Notes.intent(s);
+        if (n.contentIntent == null && simple == null) return;
         shut();
-        send(n.contentIntent, null);
+        if (n.contentIntent != null) send(n.contentIntent, null);
+        else click(simple, Notes.kind(s));
         if ((n.flags & Notification.FLAG_AUTO_CANCEL) != 0) Notes.gone(s);
+    }
+    private void click(Intent i, int kind) {
+        if (i == null) return;
+        try {
+            if (kind == ActivityManager.INTENT_SENDER_BROADCAST) c.sendBroadcast(i);
+            else if (kind == ActivityManager.INTENT_SENDER_SERVICE || kind == ActivityManager.INTENT_SENDER_FOREGROUND_SERVICE) c.startService(i);
+            else c.startActivity(new Intent(i).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) { Log.w("tinydroid", "notification: " + e); }
     }
     private void send(PendingIntent p, Intent more) { if (p != null) try { p.send(c, 0, more); } catch (PendingIntent.CanceledException e) { Log.w("tinydroid", "notification: " + e); } }
     /** A button. One that wants an answer gets a line to write it. */

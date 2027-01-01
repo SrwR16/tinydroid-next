@@ -2,6 +2,8 @@
 package tinydroid;
 
 import android.app.*;
+import android.content.IIntentSender;
+import android.content.Intent;
 import android.content.pm.ParceledListSlice;
 import android.os.*;
 import android.service.notification.StatusBarNotification;
@@ -10,7 +12,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.util.*;
 
-/** Channels for notifications stay with an app, as Android keeps them. The notifications themselves are there while the app is: a dot in the status bar, and a list below it (Shade). */
+/** Channels for notifications stay with an app, as Android keeps them. Simple records of active notifications are kept across an app switch, with a dot in the status bar and a list below it (Shade). */
 public abstract class Notes extends INotificationManager.Stub {
     private ArrayMap<String, NotificationChannel> chans; private ArrayMap<String, NotificationChannelGroup> groups;
 
@@ -80,14 +82,130 @@ public abstract class Notes extends INotificationManager.Stub {
     // ---- what is shown ----
     private static final int MOST = 25;
     private static final ArrayList<StatusBarNotification> shown = new ArrayList<>();
-    static List<StatusBarNotification> shown() { synchronized (shown) { return new ArrayList<>(shown); } }
+    private static final java.util.IdentityHashMap<StatusBarNotification, Rec> meta = new java.util.IdentityHashMap<>();
+    private static boolean loaded;
+    /** A simple notification that outlives this process: title, text, flags, timeout and a simple content intent. */
+    private static final class Rec {
+        String pkg, op, tag, channel, title, text, intent, action;
+        int id, flags, kind;
+        long postTime, expires;
+    }
+    private static File records() { return new File("/data/system/notifications"); }
+    private static String str(CharSequence s) { return s == null ? null : s.toString(); }
+    private static String uri(Intent i) {
+        if (i == null) return null;
+        try { return i.toUri(Intent.URI_INTENT_SCHEME); } catch (RuntimeException e) {
+            try { Intent j = new Intent(i); j.replaceExtras((Bundle) null); return j.toUri(Intent.URI_INTENT_SCHEME); } catch (RuntimeException x) { return null; }
+        }
+    }
+    private static void intentOf(Rec r, PendingIntent p) {
+        if (p == null) return;
+        try {
+            IIntentSender t = p.getTarget();
+            if (!(t instanceof Am.Pending)) return;
+            Am.Pending q = (Am.Pending) t;
+            if (q.dead || q.is == null || q.is.length == 0) return;
+            Intent i = q.is[q.is.length - 1];
+            r.kind = q.type;
+            r.action = i.getAction();
+            r.intent = uri(i);
+        } catch (RuntimeException e) { }
+    }
+    private static Rec rec(StatusBarNotification s) {
+        Rec r = new Rec();
+        Notification n = s.getNotification();
+        r.pkg = s.getPackageName(); r.op = s.getOpPkg(); r.tag = s.getTag(); r.id = s.getId();
+        r.channel = n.getChannelId();
+        r.title = n.extras == null ? null : str(n.extras.getCharSequence(Notification.EXTRA_TITLE));
+        r.text = n.extras == null ? null : str(n.extras.getCharSequence(Notification.EXTRA_TEXT));
+        if (r.text == null && n.extras != null) r.text = str(n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+        if (r.title == null && n.tickerText != null) r.title = n.tickerText.toString();
+        r.flags = n.flags; r.postTime = s.getPostTime();
+        long timeout = n.getTimeoutAfter();
+        r.expires = timeout > 0 ? s.getPostTime() + timeout : 0;
+        intentOf(r, n.contentIntent);
+        return r;
+    }
+    private static StatusBarNotification build(Rec r) {
+        Notification n = new Notification();
+        n.when = r.postTime; n.flags = r.flags; n.icon = android.R.drawable.ic_dialog_info; n.tickerText = r.title;
+        if (r.title != null) n.extras.putCharSequence(Notification.EXTRA_TITLE, r.title);
+        if (r.text != null) n.extras.putCharSequence(Notification.EXTRA_TEXT, r.text);
+        if (r.channel != null) {
+            n.extras.putString(Notification.EXTRA_CHANNEL_ID, r.channel);
+            try { java.lang.reflect.Field f = Notification.class.getDeclaredField("mChannelId"); f.setAccessible(true); f.set(n, r.channel); } catch (Exception e) { }
+        }
+        if (r.expires > 0) try { java.lang.reflect.Field f = Notification.class.getDeclaredField("mTimeout"); f.setAccessible(true); f.setLong(n, Math.max(0, r.expires - r.postTime)); } catch (Exception e) { }
+        return new StatusBarNotification(r.pkg, r.op, r.id, r.tag, Pm.UID, android.os.Process.myPid(), n, new UserHandle(0), null, r.postTime);
+    }
+    /** Foreground service notifications end with the process of their app, so only the others are kept. */
+    private static void saveLocked() {
+        Parcel p = Parcel.obtain();
+        try {
+            int n = 0;
+            for (StatusBarNotification s : shown) if ((s.getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) == 0) n++;
+            p.writeInt(1); p.writeInt(n);
+            for (StatusBarNotification s : shown) {
+                if ((s.getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) continue;
+                Rec r = meta.get(s);
+                if (r == null) { r = rec(s); meta.put(s, r); }
+                r.flags = s.getNotification().flags;
+                p.writeString(r.pkg); p.writeString(r.op); p.writeString(r.tag); p.writeInt(r.id);
+                p.writeString(r.channel); p.writeString(r.title); p.writeString(r.text);
+                p.writeInt(r.flags); p.writeLong(r.postTime); p.writeLong(r.expires);
+                p.writeInt(r.kind); p.writeString(r.intent); p.writeString(r.action);
+            }
+            Apps.write(records(), p.marshall());
+        } finally { p.recycle(); }
+    }
+    private static void loadLocked() {
+        File f = records();
+        if (!f.exists()) return;
+        Parcel p = Parcel.obtain();
+        try {
+            byte[] b = Files.readAllBytes(f.toPath());
+            p.unmarshall(b, 0, b.length); p.setDataPosition(0);
+            if (p.readInt() != 1) return;
+            int n = p.readInt();
+            long now = System.currentTimeMillis();
+            boolean pruned = false;
+            for (int k = 0; k < n && k < MOST; k++) {
+                Rec r = new Rec();
+                r.pkg = p.readString(); r.op = p.readString(); r.tag = p.readString(); r.id = p.readInt();
+                r.channel = p.readString(); r.title = p.readString(); r.text = p.readString();
+                r.flags = p.readInt(); r.postTime = p.readLong(); r.expires = p.readLong();
+                r.kind = p.readInt(); r.intent = p.readString(); r.action = p.readString();
+                if (r.expires > 0 && r.expires <= now) { pruned = true; continue; }
+                StatusBarNotification s = build(r);
+                shown.add(s); meta.put(s, r);
+                if (r.expires > 0 && Boot.looper != null) new Handler(Boot.looper).postDelayed(() -> gone(s), r.expires - now);
+            }
+            if (pruned) saveLocked();
+        } catch (java.io.IOException | RuntimeException e) {
+            android.util.Log.w("tinydroid", "notifications: " + e);
+            shown.clear(); meta.clear();
+        } finally { p.recycle(); }
+    }
+    private static void ensure() { synchronized (shown) { if (loaded) return; loaded = true; loadLocked(); } }
+    /** Read the notifications that were there when the app was left. */
+    static void restore() { synchronized (shown) { if (loaded) return; loaded = true; loadLocked(); } changed(); }
+    static List<StatusBarNotification> shown() { ensure(); synchronized (shown) { return new ArrayList<>(shown); } }
+    /** A simple content intent kept across a process switch, when there is no live one. */
+    static Intent intent(StatusBarNotification s) {
+        Rec r;
+        synchronized (shown) { r = meta.get(s); }
+        if (r == null || r.intent == null) return null;
+        try { Intent i = Intent.parseUri(r.intent, Intent.URI_INTENT_SCHEME); i.setAction(r.action); return i; } catch (Exception e) { return null; }
+    }
+    static int kind(StatusBarNotification s) { synchronized (shown) { Rec r = meta.get(s); return r == null ? ActivityManager.INTENT_SENDER_ACTIVITY : r.kind; } }
     private static int find(int id, String tag) { for (int i = 0; i < shown.size(); i++) if (shown.get(i).getId() == id && Objects.equals(shown.get(i).getTag(), tag)) return i; return -1; }
-    private static void changed() { Sys.host("notes " + shown.size()); new Handler(Boot.looper).post(Shade::changed); }
-    static void gone(StatusBarNotification s) { synchronized (shown) { if (!shown.remove(s)) return; } changed(); }
+    private static void changed() { int n; synchronized (shown) { n = shown.size(); } Sys.host("notes " + n); new Handler(Boot.looper).post(Shade::changed); }
+    static void gone(StatusBarNotification s) { synchronized (shown) { if (!shown.remove(s)) return; meta.remove(s); saveLocked(); } changed(); }
     /** From the runtime: somebody has pulled at the status bar */
     static void open(String s) { Shade.open(); }
     /** `flags`: what the notification is besides, one of a service in the foreground */
     static void put(String pkg, String op, String tag, int id, Notification n, int flags) {
+        ensure();
         NotificationChannel c = ((Notes) Services.get("notification")).channel(n.getChannelId());
         int target = Pm.get().app.applicationInfo.targetSdkVersion;
         if (c == null && target >= 26 && (flags & Notification.FLAG_FOREGROUND_SERVICE) == 0) { android.util.Log.e("NotificationService", "No Channel found for pkg=" + pkg + ", channelId=" + n.getChannelId() + ", id=" + id + ", tag=" + tag + ", opPkg=" + op); return; }
@@ -97,22 +215,28 @@ public abstract class Notes extends INotificationManager.Stub {
         synchronized (shown) {
             int i = find(id, tag);
             // an update of the one for a service still belongs to it
-            if (i >= 0) { n = s.getNotification(); n.flags |= shown.get(i).getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE; shown.set(i, s); }
+            if (i >= 0) { StatusBarNotification old = shown.get(i); s.getNotification().flags |= old.getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE; shown.set(i, s); meta.remove(old); }
             else if (shown.size() >= MOST) { android.util.Log.e("NotificationService", "Package has already posted " + MOST + " notifications.  Not showing more.  package=" + pkg); return; }
             else shown.add(s);
+            meta.put(s, rec(s));
+            saveLocked();
         }
         changed();
-        if (n.getTimeoutAfter() > 0) new Handler(Boot.looper).postDelayed(() -> gone(s), n.getTimeoutAfter());
+        if (s.getNotification().getTimeoutAfter() > 0) new Handler(Boot.looper).postDelayed(() -> gone(s), s.getNotification().getTimeoutAfter());
     }
     /** `all`: also one that belongs to a service in the foreground, which the app itself cannot take away */
-    static void remove(String tag, int id, boolean all) { synchronized (shown) { int i = find(id, tag); if (i < 0 || !all && (shown.get(i).getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) return; shown.remove(i); } changed(); }
+    static void remove(String tag, int id, boolean all) { synchronized (shown) { int i = find(id, tag); if (i < 0 || !all && (shown.get(i).getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) return; meta.remove(shown.remove(i)); saveLocked(); } changed(); }
     /** The service is no longer in the foreground, and its notification stays */
-    static void release(int id) { synchronized (shown) { int i = find(id, null); if (i >= 0) shown.get(i).getNotification().flags &= ~Notification.FLAG_FOREGROUND_SERVICE; } }
+    static void release(int id) { synchronized (shown) { int i = find(id, null); if (i >= 0) { shown.get(i).getNotification().flags &= ~Notification.FLAG_FOREGROUND_SERVICE; saveLocked(); } } }
     private synchronized NotificationChannel channel(String id) { return id == null ? null : find(id); }
     public void enqueueNotificationWithTag(String pkg, String op, String tag, int id, Notification n, int user) { put(pkg, op, tag, id, n, 0); }
     public void cancelNotificationWithTag(String pkg, String op, String tag, int id, int user) { remove(tag, id, false); }
-    public void cancelAllNotifications(String pkg, int user) { synchronized (shown) { if (!shown.removeIf(s -> (s.getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) == 0)) return; } changed(); }
-    public ParceledListSlice getAppActiveNotifications(String pkg, int user) { ArrayList<StatusBarNotification> l = new ArrayList<>(); for (StatusBarNotification s : shown()) l.add(s.clone()); return new ParceledListSlice<>(l); }
+    public void cancelAllNotifications(String pkg, int user) {
+        boolean any = false;
+        synchronized (shown) { for (int i = shown.size() - 1; i >= 0; i--) { StatusBarNotification s = shown.get(i); if ((s.getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) == 0) { shown.remove(i); meta.remove(s); any = true; } } if (any) saveLocked(); }
+        if (any) changed();
+    }
+    public ParceledListSlice getAppActiveNotifications(String pkg, int user) { ArrayList<StatusBarNotification> l = new ArrayList<>(); for (StatusBarNotification s : shown()) if (Objects.equals(s.getPackageName(), pkg)) l.add(s.clone()); return new ParceledListSlice<>(l); }
 
     // ---- toasts: one after the other, as on a phone ----
     private static class Bread { IBinder t; int dur; Runnable show, hide; }

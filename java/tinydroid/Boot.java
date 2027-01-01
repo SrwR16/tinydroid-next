@@ -67,6 +67,7 @@ public final class Boot {
         dalvik.system.VMRuntime.getRuntime().setTargetSdkVersion(Pm.get().app.applicationInfo.targetSdkVersion);
         Am.get();
         Wm.get().bars();
+        Notes.restore();
         attach(0);
         Sync.begin();
         Looper.loop();
