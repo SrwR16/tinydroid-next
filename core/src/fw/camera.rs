@@ -14,7 +14,7 @@ const MSG_COMPRESSED_IMAGE: u32 = 0x100;
 pub struct Cameras { pub list: Vec<Rc<RefCell<Cam>>> }
 pub struct Cam {
     peer: u32, w: u32, h: u32, previewing: bool, preview: Option<super::view::SurfRc>,
-    params: String, frame: Vec<u8>, has_cb: bool, manual: bool,
+    params: String, frame: Vec<u8>, preview_bmp: Option<Rc<Bmp>>, has_cb: bool, manual: bool,
 }
 fn cam_of(vm: &Vm, a: A) -> Option<Rc<RefCell<Cam>>> {
     let h = vm.get_field(a.r(0), "mNativeContext");
@@ -33,9 +33,7 @@ fn parse_size(params: &str, key: &str) -> Option<(u32, u32)> {
 fn default_params(w: u32, h: u32) -> String {
     format!("preview-size={w}x{h};preview-size-values={w}x{h},640x480,320x240;preview-format=yuv420sp;preview-format-values=yuv420sp;picture-size={w}x{h};picture-size-values={w}x{h},640x480,320x240;picture-format=jpeg;picture-format-values=jpeg;preview-fps-range=15000,30000;preview-fps-range-values=(15000,30000);focus-mode=auto;focus-mode-values=auto;flash-mode=off;flash-mode-values=off;whitebalance=auto;whitebalance-values=auto;scene-mode=auto;scene-mode-values=auto;antibanding=auto;antibanding-values=auto;effect=none;effect-values=none;jpeg-quality=90;rotation=0;")
 }
-fn nv21_to_bmp(d: &[u8], w: usize, h: usize) -> Rc<Bmp> {
-    let b = Bmp::new(w as i32, h as i32, Fmt::Rgba);
-    b.opaque.set(true);
+fn fill_nv21(b: &Bmp, d: &[u8], w: usize, h: usize) {
     let mut px = b.px.borrow_mut();
     let at = |k: usize| d.get(k).copied().unwrap_or(0) as f32;
     for y in 0..h {
@@ -47,8 +45,16 @@ fn nv21_to_bmp(d: &[u8], w: usize, h: usize) -> Rc<Bmp> {
             b.set(&mut px, x as i32, y as i32, 0xff00_0000 | q(l + 1.402 * v) | q(l - 0.344136 * u - 0.714136 * v) << 8 | q(l + 1.772 * u) << 16);
         }
     }
-    drop(px);
-    Rc::new(b)
+}
+fn preview_bmp(c: &Rc<RefCell<Cam>>, d: &[u8], w: usize, h: usize) -> Rc<Bmp> {
+    let b = { let mut c = c.borrow_mut(); match c.preview_bmp.take() {
+        Some(b) if b.w == w as i32 && b.h == h as i32 => b,
+        _ => { let b = Bmp::new(w as i32, h as i32, Fmt::Rgba); b.opaque.set(true); Rc::new(b) }
+    } };
+    fill_nv21(&b, d, w, h);
+    b.dirty();
+    c.borrow_mut().preview_bmp = Some(b.clone());
+    b
 }
 fn jpeg_from_nv21(d: &[u8], w: usize, h: usize) -> Vec<u8> {
     let at = |k: usize| d.get(k).copied().unwrap_or(0) as f32;
@@ -79,7 +85,7 @@ fn setup_cam(vm: &mut Vm, st: &[u32], r: Result<u64, Ref>) -> NRes {
     let (this, weak, id) = (st[0], st[1], st[2]);
     if id as usize >= vm.host.camera_count() { return Ok(-19i32 as u32 as u64); }
     let peer = vm.global(weak);
-    let cam = Rc::new(RefCell::new(Cam { peer, w: 0, h: 0, previewing: false, preview: None, params: default_params(640, 480), frame: Vec::new(), has_cb: false, manual: false }));
+    let cam = Rc::new(RefCell::new(Cam { peer, w: 0, h: 0, previewing: false, preview: None, params: default_params(640, 480), frame: Vec::new(), preview_bmp: None, has_cb: false, manual: false }));
     vm.set_field(this, "mNativeContext", crate::handle(cam.clone()));
     vm.ext.fw.camera.list.push(cam);
     Ok(0)
@@ -90,7 +96,7 @@ fn free_cam(vm: &mut Vm, a: A) -> NRes {
     vm.set_field(a.r(0), "mNativeContext", 0);
     let cam = *unsafe { Box::from_raw(h as usize as *mut Rc<RefCell<Cam>>) };
     vm.ext.fw.camera.list.retain(|x| !Rc::ptr_eq(x, &cam));
-    let (previewing, peer) = { let mut c = cam.borrow_mut(); let p = c.previewing; c.previewing = false; c.frame.clear(); (p, std::mem::take(&mut c.peer)) };
+    let (previewing, peer) = { let mut c = cam.borrow_mut(); let p = c.previewing; c.previewing = false; c.frame.clear(); c.preview_bmp = None; (p, std::mem::take(&mut c.peer)) };
     if previewing { vm.host.camera_close(); }
     if peer != 0 { vm.drop_global(peer); }
     Ok(0)
@@ -112,7 +118,7 @@ pub fn tick(vm: &mut Vm) -> u64 {
         let mut frame = { let mut b = c.borrow_mut(); if b.frame.len() != need { b.frame.resize(need, 0); } std::mem::take(&mut b.frame) };
         let n = vm.host.camera_read(&mut frame);
         if n >= need {
-            if let Some(s) = preview { super::view::queue(vm, &s, nv21_to_bmp(&frame, w as usize, h as usize)); }
+            if let Some(s) = preview { super::view::queue(vm, &s, preview_bmp(&c, &frame, w as usize, h as usize)); }
         } else {
             frame.clear();
         }
@@ -150,12 +156,12 @@ pub fn register(n: &mut Nats) {
         if !vm.host.camera_open(w, h) { return err("Ljava/lang/RuntimeException;", "startPreview failed"); }
         let (w, h) = vm.host.camera_size();
         let mut b = cam.borrow_mut();
-        b.w = w; b.h = h; b.previewing = true; b.frame.clear();
+        b.w = w; b.h = h; b.previewing = true; b.frame.clear(); b.preview_bmp = None;
         Ok(0)
     });
     n.n("_stopPreview", |vm, a| {
         if let Some(cam) = cam_of(vm, a) {
-            let was = { let mut b = cam.borrow_mut(); let w = b.previewing; b.previewing = false; b.frame.clear(); w };
+            let was = { let mut b = cam.borrow_mut(); let w = b.previewing; b.previewing = false; b.frame.clear(); b.preview_bmp = None; w };
             if was { vm.host.camera_close(); }
         }
         Ok(0)
