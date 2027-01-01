@@ -1,88 +1,165 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="TinyDroid-Next: Android 11 apps without the phone. A community fork of Tinydroid by zhinea.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="TinyDroid-Next. Android 11 apps without the phone. A community fork of Tinydroid by zhinea.">
   <title>TinyDroid-Next</title>
   <defs>
-    <clipPath id="frame"><rect width="1200" height="360" rx="30"/></clipPath>
+    <clipPath id="clip"><rect width="1200" height="420" rx="30"/></clipPath>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#080c18"/>
-      <stop offset="0.55" stop-color="#0d1730"/>
-      <stop offset="1" stop-color="#17112f"/>
+      <stop offset="0" stop-color="#070b15"/>
+      <stop offset="0.52" stop-color="#0c1429"/>
+      <stop offset="1" stop-color="#15102d"/>
     </linearGradient>
     <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#4f7cff"><animate attributeName="stop-color" values="#4f7cff;#8f6bff;#16c7ba;#e4ff4c;#4f7cff" dur="10s" repeatCount="indefinite"/></stop>
-      <stop offset="0.5" stop-color="#8f6bff"><animate attributeName="stop-color" values="#8f6bff;#16c7ba;#e4ff4c;#ff5a9e;#8f6bff" dur="10s" repeatCount="indefinite"/></stop>
-      <stop offset="1" stop-color="#e4ff4c"><animate attributeName="stop-color" values="#e4ff4c;#ff5a9e;#4f7cff;#8f6bff;#e4ff4c" dur="10s" repeatCount="indefinite"/></stop>
+      <stop offset="0" stop-color="#4f7cff"><animate attributeName="stop-color" values="#4f7cff;#8f6bff;#15cfc2;#dfff4a;#4f7cff" dur="11s" repeatCount="indefinite"/></stop>
+      <stop offset="0.48" stop-color="#8f6bff"><animate attributeName="stop-color" values="#8f6bff;#15cfc2;#dfff4a;#ff5a9e;#8f6bff" dur="11s" repeatCount="indefinite"/></stop>
+      <stop offset="1" stop-color="#dfff4a"><animate attributeName="stop-color" values="#dfff4a;#ff5a9e;#4f7cff;#8f6bff;#dfff4a" dur="11s" repeatCount="indefinite"/></stop>
     </linearGradient>
-    <linearGradient id="face" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2747ff"/>
-      <stop offset="0.5" stop-color="#7b5cff"/>
-      <stop offset="1" stop-color="#19c9bc"/>
+    <linearGradient id="mascot" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3358ff"/>
+      <stop offset="0.55" stop-color="#7d5cff"/>
+      <stop offset="1" stop-color="#16c8bc"/>
     </linearGradient>
-    <radialGradient id="blobA"><stop offset="0" stop-color="#2747ff" stop-opacity="0.48"/><stop offset="1" stop-color="#2747ff" stop-opacity="0"/></radialGradient>
-    <radialGradient id="blobB"><stop offset="0" stop-color="#ff4d9d" stop-opacity="0.32"/><stop offset="1" stop-color="#ff4d9d" stop-opacity="0"/></radialGradient>
-    <radialGradient id="blobC"><stop offset="0" stop-color="#18d6c8" stop-opacity="0.3"/><stop offset="1" stop-color="#18d6c8" stop-opacity="0"/></radialGradient>
-    <pattern id="grid" width="44" height="44" patternUnits="userSpaceOnUse"><path d="M44 0H0V44" fill="none" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"/></pattern>
-    <filter id="blur"><feGaussianBlur stdDeviation="26"/></filter>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#101b36"/>
+      <stop offset="1" stop-color="#090e1c"/>
+    </linearGradient>
+    <radialGradient id="blobA"><stop offset="0" stop-color="#2747ff" stop-opacity="0.42"/><stop offset="1" stop-color="#2747ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="blobB"><stop offset="0" stop-color="#ff4d9d" stop-opacity="0.28"/><stop offset="1" stop-color="#ff4d9d" stop-opacity="0"/></radialGradient>
+    <radialGradient id="blobC"><stop offset="0" stop-color="#15cfc2" stop-opacity="0.26"/><stop offset="1" stop-color="#15cfc2" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="44" height="44" patternUnits="userSpaceOnUse"><path d="M44 0H0V44" fill="none" stroke="#ffffff" stroke-opacity="0.04" stroke-width="1"/></pattern>
     <style>
-      .title { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-weight: 850; letter-spacing: -2.6px; }
+      .sans { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
       .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
-      .float { animation: float 6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
-      .driftA { animation: driftA 13s ease-in-out infinite alternate; }
-      .driftB { animation: driftB 16s ease-in-out infinite alternate; }
-      .driftC { animation: driftC 19s ease-in-out infinite alternate; }
-      .spin { animation: spin 22s linear infinite; transform-box: fill-box; transform-origin: center; }
-      .spinR { animation: spinR 16s linear infinite; transform-box: fill-box; transform-origin: center; }
-      .blink { animation: blink 4.4s infinite; transform-box: fill-box; transform-origin: center; }
+      .float { animation: float 6s ease-in-out infinite; }
+      .floatSlow { animation: floatSlow 8s ease-in-out infinite; }
+      .driftA { animation: driftA 14s ease-in-out infinite alternate; }
+      .driftB { animation: driftB 17s ease-in-out infinite alternate; }
+      .driftC { animation: driftC 20s ease-in-out infinite alternate; }
+      .spin { animation: spin 24s linear infinite; transform-box: fill-box; transform-origin: center; }
+      .spinR { animation: spinR 18s linear infinite; transform-box: fill-box; transform-origin: center; }
+      .blink { animation: blink 4.6s infinite; transform-box: fill-box; transform-origin: center; }
       .pulse { animation: pulse 2.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+      .scan { animation: scan 4.2s ease-in-out infinite; }
       @keyframes float { 0%,100% { transform: translateY(-4px) } 50% { transform: translateY(5px) } }
-      @keyframes driftA { from { transform: translate(-20px,-10px) scale(1) } to { transform: translate(30px,18px) scale(1.12) } }
-      @keyframes driftB { from { transform: translate(20px,10px) scale(1.08) } to { transform: translate(-24px,-16px) scale(1) } }
-      @keyframes driftC { from { transform: translate(-12px,16px) scale(1) } to { transform: translate(18px,-12px) scale(1.1) } }
+      @keyframes floatSlow { 0%,100% { transform: translateY(3px) } 50% { transform: translateY(-5px) } }
+      @keyframes driftA { from { transform: translate(-16px,-8px) scale(1) } to { transform: translate(26px,14px) scale(1.1) } }
+      @keyframes driftB { from { transform: translate(18px,8px) scale(1.06) } to { transform: translate(-20px,-14px) scale(1) } }
+      @keyframes driftC { from { transform: translate(-10px,12px) scale(1) } to { transform: translate(16px,-10px) scale(1.08) } }
       @keyframes spin { to { transform: rotate(360deg) } }
       @keyframes spinR { to { transform: rotate(-360deg) } }
-      @keyframes blink { 0%,43%,47%,100% { transform: scaleY(1) } 45% { transform: scaleY(.08) } }
-      @keyframes pulse { 0%,100% { transform: scale(1); opacity: .95 } 50% { transform: scale(1.16); opacity: 1 } }
-      @media (prefers-reduced-motion: reduce) { .float,.driftA,.driftB,.driftC,.spin,.spinR,.blink,.pulse { animation: none } }
+      @keyframes blink { 0%,43%,47%,100% { transform: scaleY(1) } 45% { transform: scaleY(.1) } }
+      @keyframes pulse { 0%,100% { transform: scale(1); opacity: .95 } 50% { transform: scale(1.18); opacity: 1 } }
+      @keyframes scan { 0%,100% { transform: translateY(0); opacity: .15 } 50% { transform: translateY(170px); opacity: .45 } }
+      @media (prefers-reduced-motion: reduce) { .float,.floatSlow,.driftA,.driftB,.driftC,.spin,.spinR,.blink,.pulse,.scan { animation: none } }
     </style>
   </defs>
-  <g clip-path="url(#frame)">
-    <rect width="1200" height="360" fill="url(#bg)"/>
-    <rect width="1200" height="360" fill="url(#grid)"/>
-    <circle class="driftA" cx="170" cy="90" r="210" fill="url(#blobA)"/>
-    <circle class="driftB" cx="1040" cy="110" r="220" fill="url(#blobB)"/>
-    <circle class="driftC" cx="760" cy="320" r="200" fill="url(#blobC)"/>
-    <rect x="0" y="0" width="1200" height="4" fill="url(#brand)"/>
-    <rect x="0" y="356" width="1200" height="4" fill="url(#brand)"/>
+  <g clip-path="url(#clip)">
+    <rect width="1200" height="420" fill="url(#bg)"/>
+    <rect width="1200" height="420" fill="url(#grid)"/>
+    <circle class="driftA" cx="150" cy="80" r="230" fill="url(#blobA)"/>
+    <circle class="driftB" cx="1080" cy="130" r="240" fill="url(#blobB)"/>
+    <circle class="driftC" cx="760" cy="380" r="210" fill="url(#blobC)"/>
+    <rect x="0" y="0" width="1200" height="3" fill="url(#brand)"/>
+    <rect x="0" y="417" width="1200" height="3" fill="url(#brand)"/>
 
-    <g class="float" transform="translate(600 78)">
-      <g class="spin" opacity="0.5">
-        <circle cx="0" cy="0" r="74" fill="none" stroke="url(#brand)" stroke-width="1.5" stroke-dasharray="2 11" stroke-linecap="round"/>
-      </g>
-      <g class="spinR" opacity="0.38">
-        <circle cx="0" cy="0" r="94" fill="none" stroke="url(#brand)" stroke-width="1" stroke-dasharray="5 14"/>
-      </g>
-      <rect x="-52" y="-52" width="104" height="104" rx="30" fill="#0b1224" stroke="url(#brand)" stroke-width="2.4"/>
-      <rect x="-44" y="-44" width="88" height="88" rx="25" fill="url(#face)"/>
-      <rect x="-44" y="-44" width="88" height="88" rx="25" fill="#071021" fill-opacity="0.2"/>
-      <g class="blink">
-        <ellipse cx="-17" cy="2" rx="10" ry="12" fill="#f8fbff"/>
-        <circle cx="-14" cy="2" r="5" fill="#081020"/>
-        <circle cx="-12" cy="-1" r="1.6" fill="#ffffff"/>
-      </g>
-      <ellipse cx="20" cy="2" rx="12" ry="14" fill="#f8fbff"/>
-      <circle cx="23" cy="2" r="6" fill="#081020"/>
-      <circle cx="26" cy="-2" r="2" fill="#ffffff"/>
-      <path d="M-15 26 Q0 37 15 26" fill="none" stroke="#f8fbff" stroke-width="3.4" stroke-linecap="round" opacity="0.9"/>
-      <circle class="pulse" cx="38" cy="36" r="6" fill="#e4ff4c"/>
-      <rect x="-66" y="-22" width="10" height="44" rx="5" fill="url(#brand)" opacity="0.72"/>
-      <rect x="56" y="-22" width="10" height="44" rx="5" fill="url(#brand)" opacity="0.72"/>
+    <g transform="translate(64 42)">
+      <rect width="214" height="28" rx="14" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14"/>
+      <circle class="pulse" cx="16" cy="14" r="4.5" fill="#dfff4a"/>
+      <text x="29" y="18.5" class="mono" font-size="10.5" fill="#c7d2ef" letter-spacing="0.8">COMMUNITY FORK OF TINYDROID</text>
+      <rect x="226" width="154" height="28" rx="14" fill="#15cfc2" fill-opacity="0.1" stroke="#15cfc2" stroke-opacity="0.34"/>
+      <text x="242" y="18.5" class="mono" font-size="10.5" fill="#a9fff6" letter-spacing="0.8">ANDROID 11 / API 30</text>
     </g>
 
-    <text x="600" y="216" text-anchor="middle" class="title" font-size="76" fill="#f6f8ff">TinyDroid<tspan fill="url(#brand)">-Next</tspan></text>
-    <text x="600" y="250" text-anchor="middle" class="mono" font-size="18" fill="#bcc8ea">Android 11 apps without the phone.</text>
-    <text x="600" y="278" text-anchor="middle" class="mono" font-size="12.5" fill="#7d8db5">A community fork of Tinydroid. Original project by zhinea and the Tinydroid authors.</text>
+    <g class="float" transform="translate(64 98)">
+      <rect x="0" y="0" width="104" height="104" rx="31" fill="#0a1122" stroke="url(#brand)" stroke-width="2.4"/>
+      <rect x="9" y="9" width="86" height="86" rx="25" fill="url(#mascot)"/>
+      <rect x="9" y="9" width="86" height="86" rx="25" fill="#060b16" fill-opacity="0.14"/>
+      <rect x="-15" y="64" width="22" height="34" rx="9" fill="url(#brand)" transform="rotate(9 -15 64)"/>
+      <rect x="97" y="64" width="22" height="34" rx="9" fill="url(#brand)" transform="rotate(-9 97 64)"/>
+      <g class="blink">
+        <ellipse cx="38" cy="49" rx="12" ry="14" fill="#f7faff"/>
+        <circle cx="42" cy="49" r="6" fill="#081021"/>
+        <circle cx="45" cy="45" r="2" fill="#ffffff"/>
+      </g>
+      <ellipse cx="66" cy="46" rx="16" ry="18" fill="#f7faff"/>
+      <circle cx="72" cy="46" r="8" fill="#081021"/>
+      <circle cx="76" cy="41" r="2.6" fill="#ffffff"/>
+    </g>
 
-    <rect x="0" y="306" width="1200" height="54" fill="#060a14" fill-opacity="0.62"/>
-    <text x="72" y="338" class="mono" font-size="12" fill="#7b8ab2" letter-spacing="1.4">WINDOWS  /  LINUX  /  WEBASSEMBLY  /  ANDROID 11 API 30</text>
-    <text x="1128" y="338" text-anchor="end" class="mono" font-size="12" fill="#7b8ab2" letter-spacing="1.4">v0.12.0</text>
+    <text x="190" y="142" class="sans" font-size="66" font-weight="850" letter-spacing="-2.2" fill="#f6f8ff">TinyDroid<tspan fill="url(#brand)">-Next</tspan></text>
+    <text x="194" y="178" class="mono" font-size="15.5" fill="#b8c5e8" letter-spacing="0.4">Android 11 apps without the phone.</text>
+    <text x="194" y="202" class="mono" font-size="11.5" fill="#7787ae">A community fork of Tinydroid. Original project by zhinea and the Tinydroid authors.</text>
+
+    <text x="64" y="248" class="sans" font-size="20" fill="#dfe6fa" font-weight="600">One process. No virtual machine. No kernel.</text>
+    <text x="64" y="274" class="sans" font-size="14" fill="#91a0c5">Run Android apps in a small compatibility layer on Linux, Windows, or a browser tab.</text>
+
+    <g transform="translate(64 314)">
+      <g>
+        <text x="0" y="18" class="sans" font-size="23" font-weight="750" fill="#f0f4ff">6 MB</text>
+        <text x="0" y="37" class="mono" font-size="10.5" fill="#7181a9">HOME SCREEN</text>
+      </g>
+      <g transform="translate(132 0)">
+        <text x="0" y="18" class="sans" font-size="23" font-weight="750" fill="#f0f4ff">25 MB</text>
+        <text x="0" y="37" class="mono" font-size="10.5" fill="#7181a9">AVERAGE APP</text>
+      </g>
+      <g transform="translate(274 0)">
+        <text x="0" y="18" class="sans" font-size="23" font-weight="750" fill="#f0f4ff">1</text>
+        <text x="0" y="37" class="mono" font-size="10.5" fill="#7181a9">DEVICE PER PC</text>
+      </g>
+      <g transform="translate(420 0)">
+        <text x="0" y="18" class="sans" font-size="23" font-weight="750" fill="#f0f4ff">Ed25519</text>
+        <text x="0" y="37" class="mono" font-size="10.5" fill="#7181a9">SIGNED UPDATES</text>
+      </g>
+    </g>
+
+    <g transform="translate(878 76)">
+      <g class="spin" opacity="0.45">
+        <circle cx="152" cy="136" r="164" fill="none" stroke="url(#brand)" stroke-width="1.3" stroke-dasharray="2 13" stroke-linecap="round"/>
+      </g>
+      <g class="spinR" opacity="0.3">
+        <circle cx="152" cy="136" r="192" fill="none" stroke="url(#brand)" stroke-width="1" stroke-dasharray="4 15"/>
+      </g>
+      <g class="floatSlow">
+        <rect x="42" y="4" width="220" height="292" rx="42" fill="#0a1122" stroke="url(#brand)" stroke-width="2.6"/>
+        <rect x="52" y="14" width="200" height="272" rx="34" fill="url(#screen)"/>
+        <rect x="61" y="23" width="182" height="254" rx="27" fill="#0d1731" stroke="#ffffff" stroke-opacity="0.08"/>
+        <circle cx="152" cy="35" r="2.5" fill="#ffffff" fill-opacity="0.45"/>
+        <text x="76" y="60" class="mono" font-size="9.5" fill="#91a0c5">09:41</text>
+        <rect x="204" y="52" width="20" height="7" rx="3.5" fill="#ffffff" fill-opacity="0.28"/>
+        <rect x="76" y="78" width="80" height="8" rx="4" fill="#ffffff" fill-opacity="0.4"/>
+        <rect x="76" y="92" width="52" height="6" rx="3" fill="#ffffff" fill-opacity="0.18"/>
+        <g transform="translate(76 116)">
+          <rect width="48" height="48" rx="14" fill="#2747ff"/>
+          <circle cx="24" cy="24" r="12" fill="none" stroke="#ffffff" stroke-width="2"/>
+          <path d="M16 24h16M24 16v16" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+        </g>
+        <g transform="translate(134 116)">
+          <rect width="48" height="48" rx="14" fill="#15cfc2"/>
+          <path d="M14 30l7-13 6 7 7-10" fill="none" stroke="#07131a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+        <g transform="translate(192 116)">
+          <rect width="48" height="48" rx="14" fill="#ff5a9e"/>
+          <circle cx="24" cy="24" r="10" fill="none" stroke="#ffffff" stroke-width="2"/>
+          <circle cx="24" cy="24" r="3" fill="#ffffff"/>
+        </g>
+        <g transform="translate(76 174)">
+          <rect width="48" height="48" rx="14" fill="#8f6bff"/>
+          <path d="M15 20h18v10a9 9 0 0 1-18 0z" fill="none" stroke="#ffffff" stroke-width="2.2"/>
+          <path d="M24 39v4M18 43h12" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+        </g>
+        <g transform="translate(134 174)">
+          <rect width="48" height="48" rx="14" fill="#dfff4a"/>
+          <path d="M16 31l5-11 5 7 5-13 5 17" fill="none" stroke="#11182a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+        <g transform="translate(192 174)">
+          <rect width="48" height="48" rx="14" fill="#1c2a52"/>
+          <circle cx="24" cy="24" r="10" fill="none" stroke="#dce5ff" stroke-width="2"/>
+          <path d="M24 18v12M18 24h12" stroke="#dce5ff" stroke-width="2" stroke-linecap="round"/>
+        </g>
+        <rect x="76" y="242" width="152" height="6" rx="3" fill="#ffffff" fill-opacity="0.12"/>
+        <rect x="76" y="242" width="86" height="6" rx="3" fill="url(#brand)"/>
+        <g class="scan">
+          <rect x="62" y="30" width="180" height="2" rx="1" fill="#15cfc2" opacity="0.6"/>
+        </g>
+      </g>
+    </g>
   </g>
 </svg>

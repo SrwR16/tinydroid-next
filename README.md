@@ -1,14 +1,20 @@
 <p align="center">
-  <img src="assets/banner-next.svg" alt="TinyDroid-Next: Android 11 apps without the phone. A community fork of Tinydroid by zhinea." width="100%">
+  <img src="assets/banner-next.svg" alt="TinyDroid-Next. Android 11 apps without the phone. A community fork of Tinydroid by zhinea." width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/SrwR16/tinydroid-next/releases"><img src="https://img.shields.io/badge/releases-TinyDroid--Next-2747ff?style=flat-square" alt="TinyDroid-Next releases"></a>
+  <a href="https://github.com/SrwR16/tinydroid-next/releases"><img src="https://img.shields.io/badge/releases-TinyDroid--Next-4f7cff?style=flat-square" alt="TinyDroid-Next releases"></a>
   <a href="https://github.com/zhinea/tinydroid"><img src="https://img.shields.io/badge/fork%20of-Tinydroid-8f6bff?style=flat-square" alt="Fork of Tinydroid"></a>
-  <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-e4ff4c?style=flat-square" alt="PolyForm Noncommercial License 1.0.0">
-  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20WebAssembly-19c9bc?style=flat-square" alt="Windows, Linux and WebAssembly">
+  <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-dfff4a?style=flat-square" alt="PolyForm Noncommercial License 1.0.0">
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20WebAssembly-15cfc2?style=flat-square" alt="Windows, Linux and WebAssembly">
   <img src="https://img.shields.io/badge/updates-Ed25519%20signed-ff5a9e?style=flat-square" alt="Ed25519 signed update manifests">
 </p>
+
+<p align="center">
+  <a href="#download-and-verify">Download</a> · <a href="#platform-support">Platforms</a> · <a href="#hardware-support">Hardware</a> · <a href="#in-app-updates">Updater</a> · <a href="#build-and-test">Build</a> · <a href="#credits-and-license">License</a>
+</p>
+
+<img src="assets/divider-next.svg" alt="" width="100%">
 
 TinyDroid-Next is a community fork of [Tinydroid](https://github.com/zhinea/tinydroid) by [zhinea](https://github.com/zhinea) and the Tinydroid authors. It runs Android 11 apps in one process on Linux, Windows, or a browser tab. There is no phone, no virtual machine, and no kernel to boot.
 
@@ -16,9 +22,41 @@ TinyDroid-Next is a community fork of [Tinydroid](https://github.com/zhinea/tiny
 
 Upstream measured Markor open on Android 11 at 6 MB in Tinydroid and 2,962 MB in Android Studio's emulator. The same app took 120 MB on disk in Tinydroid and 3.2 GB in the emulator. An app in use took 25 MB on average across 84 open-source apps, Android included. [Measurement details](docs/usage.md#measurements)
 
-The fork is non-commercial and does not sell licenses. The original [PolyForm Noncommercial License 1.0.0](LICENSE), [NOTICE](NOTICE), credit, and commercial contact remain in force. Commercial licensing goes to the original owner at [fadla@biome.id](mailto:fadla@biome.id).
+This fork is non-commercial and does not sell licenses. The original [PolyForm Noncommercial License 1.0.0](LICENSE), [NOTICE](NOTICE), credit, and commercial contact remain in force. Commercial licensing goes to the original owner at [fadla@biome.id](mailto:fadla@biome.id).
 
 TinyDroid-Next must not be used for botting, mass account creation, cheating, or similar abuse. It runs [one device per computer](#one-device-per-computer) and no setting changes that.
+
+## Features
+
+<img src="assets/features-next.svg" alt="Microphone, location, camera and safe updates across Linux, Windows and the browser." width="100%">
+
+The fork keeps the upstream Android 11 runtime and adds hardware support at the host boundary:
+
+| Area | Linux | Windows | Browser |
+|---|---|---|---|
+| Microphone | ALSA `AudioRecord` | winmm `waveIn`, compiled and type-checked | `getUserMedia` and Web Audio, compiled |
+| Location | Configured fix from environment or adb | Configured fix from environment or adb | `navigator.geolocation` |
+| Camera | Camera1 preview and JPEG over V4L2 | Media Foundation Camera1, compiled and type-checked | Camera1 preview and JPEG from `getUserMedia` frames |
+| Safe updater | Signed check, download, apply, rollback | WinINet and `MoveFileExW` helper, compiled and type-checked | Cannot self-update |
+| In-app controls | Home screen → Settings → Updates | Home screen → Settings → Updates | Not available |
+
+Linux microphone, location, Camera1, and the signed updater have the most testing. Windows microphone, camera, and updater code is compiled and type-checked, but still needs live Windows hardware checks. Browser camera, microphone, and location are compiled and syntax-checked, but still need interactive browser checks.
+
+## Platform support
+
+| Capability | Linux | Windows | Browser |
+|---|---|---|---|
+| Window or screen | X11 window or `--serve` page | Native window | Page |
+| Android apps, ARM64 translation | Yes | Yes | Interpreter only |
+| `adb`, shell, `am instrument` | Yes | Yes | No |
+| Sound playback | ALSA | winmm | Web Audio |
+| Microphone capture | ALSA | winmm `waveIn` | `getUserMedia` |
+| Location | Configured fix | Configured fix | Browser geolocation |
+| Camera | Camera1 over V4L2 | Media Foundation Camera1 | Camera1 over `getUserMedia` |
+| WebView pages | Chrome or Chromium | Chrome, Chromium, or WebView2 | No |
+| OpenGL ES | Software or graphics card | Software or graphics card | Software |
+| Safe updater | Signed check, download, apply, rollback | WinINet helper | Cannot self-update |
+| Network | Yes | Yes | No |
 
 ## Download and verify
 
@@ -28,15 +66,13 @@ Windows builds target 64-bit Windows 10 1803 or newer. Unpack the ZIP into one f
 
     ./tinydroid --serve 8080 --net
 
-Open `http://localhost:8080`. Run `./tinydroid` without arguments to use the native window.
-
-The browser build runs the same runtime as WebAssembly without a JIT. See [docs/building.md](docs/building.md).
+Open `http://localhost:8080`. Run `./tinydroid` without arguments to use the native window. The browser build runs the same runtime as WebAssembly without a JIT. See [docs/building.md](docs/building.md).
 
 ### Unsigned binaries and SmartScreen
 
-The Windows executable is not Authenticode signed. For a small open-source fork distributed through GitHub Releases or package managers, publishing SHA-256 checksums and explaining the SmartScreen prompt is a normal tradeoff. A code-signing certificate costs money and verifies publisher identity, not the quality of the code.
+The Windows executable is not Authenticode signed. For a small open-source fork distributed through GitHub Releases or package managers, publishing SHA-256 checksums and explaining the SmartScreen prompt is a standard tradeoff. A code-signing certificate costs money and verifies publisher identity, not the quality of the code.
 
-Windows may show "Windows protected your PC" when you run the downloaded executable. This means Windows does not know the publisher. Choose "More info", then "Run anyway". Verify the checksum first if you want to know that the file matches the release.
+Windows may show "Windows protected your PC" when you run the downloaded executable. This means Windows does not know the publisher. Choose "More info", then "Run anyway". Verify the checksum first if you want to confirm the file matches the release.
 
 On Windows:
 
@@ -50,19 +86,9 @@ On Linux:
 
     sha256sum -c SHA256SUMS
 
-Compare the hash with `SHA256SUMS` from the same release. Checksums confirm the file you downloaded matches the release, not who built it. The signed update manifest checks the updater path with Ed25519. The two mechanisms are separate.
+Compare the hash with `SHA256SUMS` from the same release. Checksums confirm that the downloaded file matches the release. They do not verify who built it. The signed update manifest protects the updater path with Ed25519.
 
-## What the fork changes
-
-| Area | Linux | Windows | Browser |
-|---|---|---|---|
-| Microphone | ALSA `AudioRecord` | winmm `waveIn`, compiled and type-checked | `getUserMedia` and Web Audio, compiled |
-| Location | Configured fix from environment or adb | Configured fix from environment or adb | `navigator.geolocation` |
-| Camera | Camera1 preview and JPEG over V4L2 | Media Foundation Camera1, compiled and type-checked | Camera1 preview and JPEG from `getUserMedia` frames |
-| Safe updater | Signed check, download, apply, rollback | WinINet and `MoveFileExW` helper, compiled and type-checked | Cannot self-update |
-| Release workflow | Builds, verifies, checks Windows, tags, and publishes | Windows package tested on a Windows runner | Same build |
-
-The fork keeps the upstream core. New APIs sit at the host boundary and in the Android service layer. The single-process design and memory limits stay in place.
+## Hardware support
 
 ### Microphone
 
@@ -90,9 +116,11 @@ Camera1 apps can preview into a `Surface` or `SurfaceTexture`, take a JPEG with 
 
 Linux streams `/dev/video0` through V4L2 memory-mapped buffers and converts YUYV to NV21. Windows uses a Media Foundation Source Reader loaded at runtime and converts NV12, YUY2, or RGB32 to NV21. The browser draws `getUserMedia` video to a canvas and converts it to NV21. All three feed the same preview queue and JPEG encoder.
 
-The first camera request shows the camera permission question. On a machine without a camera the request is refused without asking. Camera2, CameraX, preview callbacks, and video recording are not implemented. The Windows and browser camera paths are compiled but need live hardware checks.
+The first camera request shows the camera permission question. On a machine without a camera the request is refused without asking. Camera2, CameraX, preview callbacks, and video recording are not implemented.
 
-### In-app updates
+## In-app updates
+
+<img src="assets/updater-next.svg" alt="Signed update flow: check manifest, verify Ed25519 signature, verify asset SHA256, apply through a helper, start healthy or roll back." width="100%">
 
 Open the home screen, then Settings, then Updates. The page has three actions:
 
@@ -111,9 +139,11 @@ The updater reads `update.json` and `update.json.sig` from the fork's GitHub rel
 
 The apply helper waits for the running program to close, verifies the file again, keeps the old program as `<program>.previous`, starts the new program, and waits for `storage/update/healthy`. If the new program exits or does not become healthy within 20 seconds, the helper restores the previous program and writes `storage/update/error.txt`. It never touches `storage/data`, apps, accounts, or the image.
 
-The update public key is `assets/update-key.pub`, with `assets/update-key.pem` for verification tools. `assets/update-key-next.pub` and `assets/update-key-next.pem` are the second key slot for overlap rotation. The release workflow builds from `host/Cargo.toml` on `main` only when that version has no release yet. It verifies the signed manifest, checks `SHA256SUMS`, tests the Windows package on a Windows runner, then creates the tag and publishes. A failed build removes its draft release and auto-created tag.
+The update public key is `assets/update-key.pub`, with `assets/update-key.pem` for verification tools. `assets/update-key-next.pub` and `assets/update-key-next.pem` are the second key slot for overlap rotation.
 
-Full updater design: [docs/updater.md](docs/updater.md).
+The release workflow builds from `host/Cargo.toml` on `main` only when that version has no release yet. It verifies the signed manifest, checks `SHA256SUMS`, tests the Windows package on a Windows runner, then creates the tag and publishes. A failed build removes its draft release and auto-created tag. Full design: [docs/updater.md](docs/updater.md).
+
+<img src="assets/divider-next.svg" alt="" width="100%">
 
 ## Limits
 
@@ -121,11 +151,9 @@ Most open-source apps work. Some do not. The hardware additions are newer than t
 
 Upstream tried 368 free F-Droid apps. 169 do what they are for, 179 start but mostly need an account, server, or second device, and 20 do not work. [The upstream list](docs/apps.md)
 
-Missing features include Camera2 and CameraX, video recording, sensors, Bluetooth, NFC, USB, telephone, Google Play services, 32-bit libraries, and MediaRecorder audio. Linux microphone, location, Camera1, and the signed updater have the most testing. Windows microphone, camera, and updater code is compiled and type-checked, but still needs live Windows checks. Browser camera, microphone, and location are compiled and syntax-checked, but still need interactive browser checks.
+Missing features include Camera2 and CameraX, video recording, sensors, Bluetooth, NFC, USB, telephone, Google Play services, 32-bit libraries, and MediaRecorder audio. Read [docs/usage.md](docs/usage.md) for the full limits and [docs/directions.md](docs/directions.md) for next steps.
 
-Read [docs/usage.md](docs/usage.md) for the full limits and [docs/directions.md](docs/directions.md) for next steps.
-
-## Development
+## Build and test
 
 Requirements and build steps are in [docs/building.md](docs/building.md). Tests are in [docs/testing.md](docs/testing.md).
 

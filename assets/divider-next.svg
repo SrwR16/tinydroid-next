@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 18" width="1200" height="18" role="img" aria-label="">
+  <title>Divider</title>
+  <defs>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2747ff" stop-opacity="0"/>
+      <stop offset="0.2" stop-color="#4f7cff"/>
+      <stop offset="0.45" stop-color="#8f6bff"/>
+      <stop offset="0.7" stop-color="#15cfc2"/>
+      <stop offset="0.88" stop-color="#dfff4a"/>
+      <stop offset="1" stop-color="#ff5a9e" stop-opacity="0"/>
+      <animate attributeName="x1" values="-0.4;0" dur="7s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="0.6;1" dur="7s" repeatCount="indefinite"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="7.5" width="1200" height="3" rx="1.5" fill="url(#line)"/>
+  <circle cx="600" cy="9" r="4" fill="#dfff4a">
+    <animate attributeName="cx" values="80;1120;80" dur="9s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.2;1;0.2" dur="9s" repeatCount="indefinite"/>
+  </circle>
+</svg>
