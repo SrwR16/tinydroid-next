@@ -244,6 +244,10 @@ TinyDroid-Next must not be used for bots, mass account creation, cheating or oth
 
 **An app that does not work is the best report.** Send its name, where to get it, what you did and the log. Check the log for private names and addresses first. Start with [CONTRIBUTING.md](CONTRIBUTING.md). A new language is [one text file](CONTRIBUTING.md#translating).
 
+## Sponsor
+
+If you want to support the original Tinydroid project, you can [sponsor zhinea](https://github.com/sponsors/zhinea). If you like the TinyDroid-Next additions, you can [sponsor SrwR16](https://github.com/sponsors/SrwR16).
+
 ## License and credits
 
 Noncommercial, under the original [PolyForm Noncommercial License 1.0.0](LICENSE) and [NOTICE](NOTICE).
@@ -255,7 +259,7 @@ Noncommercial, under the original [PolyForm Noncommercial License 1.0.0](LICENSE
 | Charities, schools, public research and others named in the [license](LICENSE) | Free |
 | A company, or part of another product | Paid license from the original project: [fadla@biome.id](mailto:fadla@biome.id) |
 
-[Tinydroid](https://github.com/zhinea/tinydroid) is the work of [zhinea](https://github.com/zhinea) and the Tinydroid authors. [Sponsor zhinea](https://github.com/sponsors/zhinea) to support it.
+[Tinydroid](https://github.com/zhinea/tinydroid) is the work of [zhinea](https://github.com/zhinea) and the Tinydroid authors. The TinyDroid-Next additions are maintained by [SrwR16](https://github.com/SrwR16).
 
 Android system files and some libraries have their own licenses, listed in [NOTICE](NOTICE). Android is a trademark of Google LLC. These projects are independent and have no connection with Google.
 
