@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner-next.svg" alt="TinyDroid-Next: Android 11 apps without the phone. A community fork of Tinydroid by zhinea." width="100%">
+  <img src="assets/banner-2027.svg" alt="TinyDroid-Next: Android 11 apps without the phone. A community fork of Tinydroid by zhinea." width="100%">
 </p>
 
 <p align="center">
