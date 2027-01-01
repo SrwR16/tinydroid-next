@@ -8,7 +8,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-  workflow_dispatch: { inputs: { publish: { description: 'Publish the packages? Otherwise they are only built and tried on Windows', type: boolean, default: true } } }
+  workflow_dispatch: { inputs: { publish: { description: 'Publish the packages? Off by default: build and test only, then delete the draft', type: boolean, default: false } } }
 permissions: { contents: write }
 env:
   GH_TOKEN: ${{ github.token }}

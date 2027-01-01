@@ -37,7 +37,7 @@ An app in use takes more than an idle one: **25 MB on average** across 84 open-s
 
 ## Your hardware, inside Android
 
-<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/hardware-mobile-dark.svg"><source media="(max-width: 600px)" srcset="assets/readme/hardware-mobile.svg"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/hardware-dark.svg"><img src="assets/readme/hardware.svg" alt="Microphone works on Linux, location works on Linux and Windows, and camera works on Linux. Windows microphone and camera and all three browser paths are written but not yet tested on real hardware or a live browser." width="100%"></picture>
+<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/hardware-mobile-dark.svg"><source media="(max-width: 600px)" srcset="assets/readme/hardware-mobile.svg"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/hardware-dark.svg"><img src="assets/readme/hardware.svg" alt="Microphone, location, and camera are implemented on Linux, Windows, and the browser. Linux hardware is verified; Windows and browser paths are compiled and await live checks." width="100%"></picture>
 
 Apps ask for permission as they do on a phone.
 
