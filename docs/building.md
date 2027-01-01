@@ -146,6 +146,8 @@ Releases are built manually from GitHub Actions. The Test workflow also runs man
 
 ### Release notes
 
+`tools/releasebanner.py` builds a compact animated release banner at `assets/releases/<tag>.svg` with the project name, version, platform chips, and release highlights. The publish run commits that banner with the version bump and `tools/releasenotes.py` embeds it in the release message using the commit URL, so it renders while the release is still a draft.
+
 `tools/releasenotes.py` collects commits since the previous tag, touched areas, diff stats, and any existing `docs/releases/<tag>.md`. When `publish` is set to `publish` it sends a compact prompt to Token Harbor and writes the returned Markdown as the release message. Without a key, on dry runs, or when every configured model fails, it writes a deterministic changelog instead.
 
 Token Harbor is the default endpoint:

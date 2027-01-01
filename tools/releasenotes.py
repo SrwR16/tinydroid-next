@@ -213,18 +213,23 @@ def asset_table(tag, version):
     return "\n".join(out)
 
 
-def hero_url(tag):
+def hero_url(tag, ref=""):
     root = Path(__file__).resolve().parent.parent
-    candidates = sorted(root.glob("assets/readme*/hero.svg"))
-    if not candidates:
-        return ""
-    # Use the commit SHA so the image works even while the release is still a draft.
-    ref = git("rev-parse", "HEAD") or tag
-    return f"https://raw.githubusercontent.com/{REPO}/{ref}/{candidates[-1].relative_to(root).as_posix()}"
+    banner = root / "assets" / "releases" / f"{tag}.svg"
+    if banner.is_file():
+        asset = banner
+    else:
+        candidates = sorted(root.glob("assets/readme*/hero.svg"))
+        if not candidates:
+            return ""
+        asset = candidates[-1]
+    # Pin the image to a commit so it works while the release is still a draft.
+    ref = ref or git("rev-parse", "HEAD") or tag
+    return f"https://raw.githubusercontent.com/{REPO}/{ref}/{asset.relative_to(root).as_posix()}"
 
 
-def render(tag, version, body):
-    hero = hero_url(tag)
+def render(tag, version, body, ref=""):
+    hero = hero_url(tag, ref)
     badges = [
         f'<img src="https://img.shields.io/badge/version-{version}-4f7cff?style=flat-square" alt="Version {version}">',
         '<img src="https://img.shields.io/badge/Android-11%20API%2030-16c8bc?style=flat-square" alt="Android 11 API 30">',
@@ -234,7 +239,7 @@ def render(tag, version, body):
     if hero:
         out += [
             '<p align="center">',
-            f'  <img src="{hero}" alt="TinyDroid-Next" width="100%">',
+            f'  <img src="{hero}" alt="TinyDroid-Next {version} release" width="100%">',
             '</p>',
             "",
         ]
@@ -260,6 +265,7 @@ def main():
     ap.add_argument("--version", required=True)
     ap.add_argument("--previous", default="")
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--ref", default="", help="Git commit or tag used for the banner image URL")
     ap.add_argument("--use-ai", action="store_true")
     args = ap.parse_args()
     prev = args.previous or previous_tag(args.tag)
@@ -291,7 +297,7 @@ def main():
     if not body:
         body = fallback_body(args.tag, args.version, prev, commits, existing)
         print("releasenotes: generated fallback notes", file=sys.stderr)
-    notes = render(args.tag, args.version, clean_body(body))
+    notes = render(args.tag, args.version, clean_body(body), args.ref)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(notes, encoding="utf-8")
     print(args.out)

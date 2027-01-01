@@ -162,6 +162,24 @@ jobs:
       - run: TINYDROID_OWN=$PWD/target/own.zip cargo zigbuild --release -p tinydroid --no-default-features --features github --target x86_64-pc-windows-gnu
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: for-the-check, path: target/x86_64-pc-windows-gnu/release/tinydroid.exe, retention-days: 1, if-no-files-found: error }
+      - name: generate release banner
+        run: python3 tools/releasebanner.py --version "$VERSION" --tag "$TAG" --out "assets/releases/$TAG.svg"
+      - name: commit the version bump and banner for a published manual release
+        id: target
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "publish" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add host/Cargo.toml Cargo.lock host/win/tinydroid.rc host/win/tinydroid.manifest host/win/tinydroid.o "assets/releases/$TAG.svg"
+            if git diff --cached --quiet; then
+              echo "Version bump already committed."
+            else
+              git commit -m "Release $TAG"
+              git push origin HEAD:main
+            fi
+          fi
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: generate release notes
         env:
           AI_API_KEY: "${{ secrets.AI_API_KEY }}"
@@ -174,29 +192,15 @@ jobs:
           ANTHROPIC_MODEL: "${{ vars.ANTHROPIC_MODEL }}"
         run: |
           prev=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1)
-          args=(--tag "$TAG" --version "$VERSION" --out "${{ runner.temp }}/notes.md")
+          args=(--tag "$TAG" --version "$VERSION" --out "${{ runner.temp }}/notes.md" --ref "${{ steps.target.outputs.sha }}")
           [ -z "$prev" ] || args+=(--previous "$prev")
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${{ inputs.publish }}" = "publish" ]; then args+=(--use-ai); fi
           python3 tools/releasenotes.py "${args[@]}"
           cat "${{ runner.temp }}/notes.md"
-      - name: commit the version bump for a published manual release and create the draft
-        id: target
+      - name: create the draft release
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "publish" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add host/Cargo.toml Cargo.lock host/win/tinydroid.rc host/win/tinydroid.manifest host/win/tinydroid.o
-            if git diff --cached --quiet; then
-              echo "Version bump already committed."
-            else
-              git commit -m "Release $TAG"
-              git push origin HEAD:main
-            fi
-          fi
-          sha=$(git rev-parse HEAD)
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
           notes="${{ runner.temp }}/notes.md"; [ -s "$notes" ] || { notes=$RUNNER_TEMP/notes; echo "TinyDroid-Next ${TAG#v}" > "$notes"; }
-          gh release create "$TAG" --draft --target "$sha" --title "TinyDroid-Next ${TAG#v}" --notes-file "$notes" out/*
+          gh release create "$TAG" --draft --target "${{ steps.target.outputs.sha }}" --title "TinyDroid-Next ${TAG#v}" --notes-file "$notes" out/*
 
   windows:
     needs: [plan, packages]
