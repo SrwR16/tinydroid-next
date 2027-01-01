@@ -54,7 +54,7 @@ public final class Misc {
         }
         public Point getStableDisplaySize() { int[] d = Sys.display(); return new Point(d[d[4] & 1], d[1 - (d[4] & 1)]); }
         public WifiDisplayStatus getWifiDisplayStatus() { return new WifiDisplayStatus(); }
-        public int createVirtualDisplay(VirtualDisplayConfig c, IVirtualDisplayCallback cb, android.media.projection.IMediaProjection p, String pkg) { return Boards.make(c, cb); }
+        public int createVirtualDisplay(VirtualDisplayConfig c, IVirtualDisplayCallback cb, android.media.projection.IMediaProjection p, String pkg) { return Boards.make(c, cb, p); }
         public void resizeVirtualDisplay(IVirtualDisplayCallback cb, int w, int h, int dpi) { Boards.resize(cb, w, h, dpi); }
         public void setVirtualDisplaySurface(IVirtualDisplayCallback cb, Surface s) { Boards.surface(cb, s); }
         public void releaseVirtualDisplay(IVirtualDisplayCallback cb) { Boards.release(cb); }

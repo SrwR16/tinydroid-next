@@ -685,11 +685,14 @@ Permintaan sambungan
 {0} wants to set up a VPN connection that allows it to monitor network traffic. Only accept if you trust the source.
 {0} ingin menyiapkan sambungan VPN yang memungkinkannya memantau lalu lintas jaringan. Terima hanya jika Anda memercayai sumbernya.
 
-Can't record the screen
-Tidak bisa merekam layar
+Start now
+Mulai sekarang
 
-{0} wants to record or share the screen. This device can't do that yet.
-{0} ingin merekam atau membagikan layar. Perangkat ini belum bisa melakukannya.
+Start recording or casting with {0}?
+Mulai merekam atau mentransmisikan dengan {0}?
+
+Your screen will be shared with this app while it records or casts.
+Layar Anda akan dibagikan kepada aplikasi ini selama ia merekam atau mentransmisikan.
 
 # ---- What an app asks for ----
 

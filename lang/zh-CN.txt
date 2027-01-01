@@ -685,11 +685,14 @@ Connection request
 {0} wants to set up a VPN connection that allows it to monitor network traffic. Only accept if you trust the source.
 “{0}”请求建立 VPN 连接。建立连接后，该应用将能够监控网络流量。只有在信任该来源时才应接受此请求。
 
-Can't record the screen
-无法录制屏幕
+Start now
+立即开始
 
-{0} wants to record or share the screen. This device can't do that yet.
-“{0}”想要录制或共享屏幕。此设备暂不支持此功能。
+Start recording or casting with {0}?
+开始使用“{0}”录制或投射？
+
+Your screen will be shared with this app while it records or casts.
+录制或投射期间，您的屏幕内容将共享给此应用。
 
 # ---- What an app asks for ----
 

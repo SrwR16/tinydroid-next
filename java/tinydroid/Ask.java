@@ -110,7 +110,7 @@ public final class Ask extends Activity {
         if (r != null) role(r);
         else if (s != null) special(s);
         else if (a.equals(Vpn.ASK)) vpn();
-        else if (a.equals(RECORD)) say(tr("Can't record the screen"), tr("{0} wants to record or share the screen. This device can't do that yet.", label()));
+        else if (a.equals(RECORD)) record();
         else if (a.equals(KEYS)) keys();
         else if (a.equals(RING)) ring();
         else if (a.equals(CERT)) say(null, tr("Certificates can't be installed on this device."));
@@ -143,6 +143,17 @@ public final class Ask extends Activity {
             default: t = tr("Allow {0} to install other apps?", n);
         }
         Browse.show(box().setMessage(t).setPositiveButton(tr("Allow"), (x, w) -> { Ops.get().mode(op, p, AppOpsManager.MODE_ALLOWED); finish(); }).setNegativeButton(tr("Don't allow"), (x, w) -> { Ops.get().mode(op, p, AppOpsManager.MODE_ERRORED); finish(); }).setOnCancelListener(x -> finish()));
+    }
+    /** MediaProjectionManager.createScreenCaptureIntent: the app may see the screen until it stops, if the owner says yes. */
+    private void record() {
+        Browse.show(box().setTitle(tr("Start recording or casting with {0}?", label())).setMessage(tr("Your screen will be shared with this app while it records or casts."))
+            .setPositiveButton(tr("Start now"), (x, w) -> { give(); }).setNegativeButton(tr("Cancel"), (x, w) -> finish()).setOnCancelListener(x -> finish()));
+    }
+    private void give() {
+        String pkg = Pm.get().app.packageName;
+        android.media.projection.IMediaProjection p = Screen.get().createProjection(Pm.UID, pkg, android.media.projection.MediaProjectionManager.TYPE_SCREEN_CAPTURE, false);
+        setResult(RESULT_OK, new Intent().putExtra(android.media.projection.MediaProjectionManager.EXTRA_MEDIA_PROJECTION, p.asBinder()));
+        finish();
     }
     /** VpnService.prepare: nothing works without this yes, and an app that had it before loses it. */
     private void vpn() {

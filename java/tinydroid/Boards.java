@@ -14,31 +14,36 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 final class Boards {
     static final class Board {
-        final int id, flags; final String name; final IVirtualDisplayCallback cb; int w, h, dpi; /* without a surface it is switched off */ boolean on; /* null: it has gone */ SurfaceControl sc;
-        Board(int id, VirtualDisplayConfig c, IVirtualDisplayCallback cb) { this.id = id; this.cb = cb; name = c.getName(); flags = c.getFlags(); w = c.getWidth(); h = c.getHeight(); dpi = c.getDensityDpi(); on = c.getSurface() != null; }
+        final int id, flags; final String name; final IVirtualDisplayCallback cb; final boolean mirror; int w, h, dpi; /* without a surface it is switched off */ boolean on; /* null: it has gone */ SurfaceControl sc; Surface surface;
+        Board(int id, VirtualDisplayConfig c, IVirtualDisplayCallback cb, int flags, boolean mirror) { this.id = id; this.cb = cb; this.flags = flags; this.mirror = mirror; name = c.getName(); w = c.getWidth(); h = c.getHeight(); dpi = c.getDensityDpi(); surface = c.getSurface(); on = surface != null; }
         Rect all() { return new Rect(0, 0, w, h); }
     }
     private static final List<Board> all = new CopyOnWriteArrayList<>();
     static final List<Wm.Win> wins = new CopyOnWriteArrayList<>();
     private static int last;
 
-    /** From now on what lies on this one goes there (core/src/fw/view.rs `boards`), or nowhere */
-    private static native void into(SurfaceControl board, Surface to);
+    /** From now on what lies on this one goes there (core/src/fw/view.rs `boards`), or nowhere. `mirror`: the screen goes there, with windows that forbid pictures black. */
+    private static native void into(SurfaceControl board, Surface to, boolean mirror);
 
     static Board of(int id) { for (Board b : all) if (b.id == id) return b; return null; }
     private static Board of(IVirtualDisplayCallback cb) { for (Board b : all) if (b.cb.asBinder() == cb.asBinder()) return b; return null; }
     /** The screen, and these */
     static int[] ids() { int[] r = new int[1]; for (Board b : all) { r = java.util.Arrays.copyOf(r, r.length + 1); r[r.length - 1] = b.id; } return r; }
 
-    static synchronized int make(VirtualDisplayConfig c, IVirtualDisplayCallback cb) {
+    static synchronized int make(VirtualDisplayConfig c, IVirtualDisplayCallback cb, android.media.projection.IMediaProjection token) {
+        boolean valid = token != null && Screen.valid(token), shows;
         int f = c.getFlags();
+        if (token != null && !valid) throw new SecurityException("Media projection is not valid");
+        if (valid) try { f = token.applyVirtualDisplayFlags(f); } catch (RemoteException e) { throw new SecurityException("Media projection is not valid"); }
         // one that everybody may see shows the screen as long as it has nothing of its own, unless it says that it does not want that
-        boolean shows = (f & (DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC | DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR)) != 0 && (f & DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY) == 0;
-        if (shows || (f & DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE) != 0) throw new SecurityException("Requires CAPTURE_VIDEO_OUTPUT or CAPTURE_SECURE_VIDEO_OUTPUT permission, or an appropriate MediaProjection token in order to create a screen sharing virtual display.");
-        Board b = new Board(++last, c, cb);
+        shows = (f & (DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC | DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR)) != 0 && (f & DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY) == 0;
+        if (!valid && (shows || (f & DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE) != 0)) throw new SecurityException("Requires CAPTURE_VIDEO_OUTPUT or CAPTURE_SECURE_VIDEO_OUTPUT permission, or an appropriate MediaProjection token in order to create a screen sharing virtual display.");
+        boolean mirror = valid && shows;
+        Board b = new Board(++last, c, cb, f, mirror);
         b.sc = new SurfaceControl.Builder(Wm.get().ss).setName(b.name).setBufferSize(b.w, b.h).setHidden(false).build();
-        into(b.sc, c.getSurface());
+        into(b.sc, b.surface, mirror);
         all.add(b);
+        if (valid) Screen.attach(token, cb);
         Misc.Display.tell(b.id, DisplayManagerGlobal.EVENT_DISPLAY_ADDED);
         try { cb.onResumed(); } catch (RemoteException e) { }
         return b.id;
@@ -48,13 +53,15 @@ final class Boards {
         if (b == null || b.w == w && b.h == h && b.dpi == dpi) return;
         b.w = w; b.h = h; b.dpi = dpi;
         try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) { t.setBufferSize(b.sc, w, h).apply(); }
+        into(b.sc, b.surface, b.mirror);
         Misc.Display.tell(b.id, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED);
         for (Wm.Win v : wins) if (v.on == b) Wm.get().moved(v, v.shown(), Boot.config());
     }
     static synchronized void surface(IVirtualDisplayCallback cb, Surface s) {
         Board b = of(cb);
         if (b == null) return;
-        into(b.sc, s);
+        b.surface = s;
+        into(b.sc, s, b.mirror);
         if (b.on == (s != null)) return;
         b.on = s != null;
         Misc.Display.tell(b.id, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED);
@@ -64,6 +71,7 @@ final class Boards {
         Board b = of(cb);
         if (b == null) return;
         all.remove(b);
+        Screen.forget(cb);
         for (Wm.Win v : wins) if (v.on == b) Wm.bare(v);
         b.sc.release();
         b.sc = null;
