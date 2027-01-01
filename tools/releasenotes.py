@@ -95,6 +95,7 @@ download table, credits, license terms, commercial contact, sponsor links, or fo
 Use these rules:
 - Begin with `## Summary` and 2-3 sentences describing what changed for users.
 - Then use only the sections that the commits support: `## Highlights`, `## Fixes`, `## Updates`, `## Verification`, `## Known limits`.
+- Use `## Known limits` only when a commit or manual note states a real limitation; do not invent one because a test is absent.
 - Keep it concise: at most 12 bullet points across all sections.
 - Prefer user-visible behavior and compatibility changes over internal refactors.
 - State only facts in the commits and notes. Do not invent features, versions, dates, tests, or platform support.
@@ -217,15 +218,17 @@ def hero_url(tag):
     candidates = sorted(root.glob("assets/readme*/hero.svg"))
     if not candidates:
         return ""
-    return f"https://raw.githubusercontent.com/{REPO}/{tag}/{candidates[-1].relative_to(root).as_posix()}"
+    # Use the commit SHA so the image works even while the release is still a draft.
+    ref = git("rev-parse", "HEAD") or tag
+    return f"https://raw.githubusercontent.com/{REPO}/{ref}/{candidates[-1].relative_to(root).as_posix()}"
 
 
 def render(tag, version, body):
     hero = hero_url(tag)
     badges = [
-        f"![Version {version}](https://img.shields.io/badge/version-{version}-4f7cff?style=flat-square)",
-        "![Android 11 API 30](https://img.shields.io/badge/Android-11%20API%2030-16c8bc?style=flat-square)",
-        "![Ed25519 signed updates](https://img.shields.io/badge/updates-Ed25519%20signed-ff5a9e?style=flat-square)",
+        f'<img src="https://img.shields.io/badge/version-{version}-4f7cff?style=flat-square" alt="Version {version}">',
+        '<img src="https://img.shields.io/badge/Android-11%20API%2030-16c8bc?style=flat-square" alt="Android 11 API 30">',
+        '<img src="https://img.shields.io/badge/updates-Ed25519%20signed-ff5a9e?style=flat-square" alt="Ed25519 signed updates">',
     ]
     out = []
     if hero:
@@ -235,7 +238,7 @@ def render(tag, version, body):
             '</p>',
             "",
         ]
-    out += ['<p align="center">', "  " + " ".join(badges), '</p>', ""]
+    out += ['<p align="center">', "  " + "\n  ".join(badges), '</p>', ""]
     out += [body.strip(), "", "## Downloads", "", asset_table(tag, version), ""]
     out += [
         "## Install or update",

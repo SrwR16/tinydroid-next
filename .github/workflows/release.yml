@@ -1,7 +1,7 @@
 # Builds the packages from nothing (tools/release.sh), verifies the signed manifest and checksums,
 # tries the Windows package on a real Windows runner, and publishes only after every check passes.
 # Manual or once a week, not on every push. Manual run: choose patch, minor, or major.
-# publish is off by default, so a manual run only builds, tests the next version, and deletes its draft.
+# publish defaults to dry-run, so a manual run only builds, tests the next version, and deletes its draft.
 name: release
 on:
   schedule:
@@ -61,21 +61,35 @@ jobs:
             latest=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
             [ -n "$latest" ] || latest=$(git tag --list 'v*' --sort=-v:refname | head -1)
             latest=${latest:-v0.0.0}
-            v=${latest#v}
-            IFS=. read -r major minor patch <<< "$v"
-            case "${{ inputs.bump }}" in
-              major) major=$((major+1)); minor=0; patch=0;;
-              minor) minor=$((minor+1)); patch=0;;
-              *)     patch=$((patch+1));;
-            esac
-            version="${major}.${minor}.${patch}"
-            tag="v${version}"
-            echo "Release version: $tag (from $latest)"
+            current=$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
+            # A published run commits the version bump before the Windows check finishes. If that
+            # run fails or is canceled, main is already ahead of the latest published release.
+            # Resume that unfinished version instead of bumping past it or rewriting it.
+            if [ -n "$current" ] && [ "$current" != "${latest#v}" ] && [ "$(printf '%s\n%s\n' "${latest#v}" "$current" | sort -V | tail -1)" = "$current" ]; then
+              version="$current"
+              tag="v${version}"
+              echo "Resuming unfinished release: $tag (main has $current, latest published is $latest)"
+            else
+              v=${latest#v}
+              IFS=. read -r major minor patch <<< "$v"
+              case "${{ inputs.bump }}" in
+                major) major=$((major+1)); minor=0; patch=0;;
+                minor) minor=$((minor+1)); patch=0;;
+                *)     patch=$((patch+1));;
+              esac
+              version="${major}.${minor}.${patch}"
+              tag="v${version}"
+              echo "Release version: $tag (from $latest)"
+            fi
           fi
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Release $tag already exists; nothing to build."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
+            if [ "$GITHUB_REF_TYPE" != tag ] && gh api "repos/$GH_REPO/git/ref/tags/$tag" > /dev/null 2>&1; then
+              echo "Removing stale tag $tag that has no release"
+              gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag" > /dev/null 2>&1 || true
+            fi
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -162,7 +176,7 @@ jobs:
           prev=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1)
           args=(--tag "$TAG" --version "$VERSION" --out "${{ runner.temp }}/notes.md")
           [ -z "$prev" ] || args+=(--previous "$prev")
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${{ inputs.publish }}" = "true" ]; then args+=(--use-ai); fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${{ inputs.publish }}" = "publish" ]; then args+=(--use-ai); fi
           python3 tools/releasenotes.py "${args[@]}"
           cat "${{ runner.temp }}/notes.md"
       - name: commit the version bump for a published manual release and create the draft

@@ -141,7 +141,7 @@ Releases are built manually from GitHub Actions. The Test workflow also runs man
 
 1. Open Actions, then Release, then Run workflow. Choose the version bump: `patch`, `minor`, or `major`. The workflow calculates the next version from the latest `v*` tag and updates `host/Cargo.toml`, `Cargo.lock`, `host/win/tinydroid.rc`, `host/win/tinydroid.manifest`, and the Windows resource object during the build.
 2. Choose `dry-run` for `publish` to build and test only. The workflow builds the packages, verifies the signed manifest and `SHA256SUMS`, tests the Windows package on a real Windows runner, then deletes the draft and temporary tag. Nothing is committed.
-3. Choose `publish` for `publish` to release the version. After all checks pass, the workflow commits the version bump to `main`, creates the draft release with generated notes, tags it, and publishes it. A failed build deletes the draft and temporary tag.
+3. Choose `publish` for `publish` to release the version. The workflow commits the version bump to `main`, creates the draft release with generated notes, and tests Windows against that draft. After all checks pass, it tags and publishes the release. A failed build deletes the draft and temporary tag.
 4. On Windows, copy only the new program into the folder of the version before, and look whether apps and data are still there.
 
 ### Release notes
@@ -161,7 +161,7 @@ Override the order with the repository variable `AI_MODELS` as a comma-separated
 
 Anthropic is also supported with the `ANTHROPIC_API_KEY` secret and optional `ANTHROPIC_MODEL` variable. Keys stay in secrets and are never printed.
 
-If a workflow is canceled while a draft release exists, the next run removes stale draft releases and temporary tags before calculating the next version. Published releases are never removed.
+If a workflow is canceled while a draft release exists, the next run removes stale draft releases and temporary tags before calculating the next version. Published releases are never removed. If a canceled or failed run already pushed the version bump commit to `main` without publishing a release, the next run detects that `host/Cargo.toml` is ahead of the latest published release and resumes that exact version instead of bumping past it or rewriting it.
 
 `tools/release.sh OUT` makes the same files on a computer of your own. Try them, and publish them with GitHub's tool:
 
