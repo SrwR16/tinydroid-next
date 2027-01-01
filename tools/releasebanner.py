@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate the stable animated release banner used by release notes.
 
-Writes assets/releases/release-note.svg. Only the version tag changes between
-releases; the layout, mascot, palette, and wording stay the same.
+Writes assets/releases/<tag>/release-note.svg. Only the version tag changes
+between releases; the layout, mascot, palette, and wording stay the same.
 """
 import argparse
 from html import escape
@@ -96,13 +96,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", required=True)
     ap.add_argument("--tag", default="")
-    ap.add_argument("--out", type=Path, default=Path("assets/releases/release-note.svg"))
+    ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
     tag = args.tag or f"v{args.version}"
+    out = args.out or Path("assets/releases") / tag / "release-note.svg"
     svg = TEMPLATE.format(version=escape(args.version), tag=escape(tag))
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(svg, encoding="utf-8")
-    print(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(svg, encoding="utf-8")
+    print(out)
 
 
 if __name__ == "__main__":

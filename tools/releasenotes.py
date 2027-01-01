@@ -72,9 +72,13 @@ def collect(tag, version, prev):
     return commits, stat, areas, existing
 
 
-def release_reference():
-    """Read the stable release banner and extract identity facts for the AI prompt."""
-    path = Path(__file__).resolve().parent.parent / "assets" / "releases" / "release-note.svg"
+def release_reference(tag=""):
+    """Read the release banner and extract identity facts for the AI prompt."""
+    root = Path(__file__).resolve().parent.parent / "assets" / "releases"
+    path = root / tag / "release-note.svg" if tag else root / "release-note.svg"
+    if not path.is_file() and tag:
+        candidates = sorted(root.glob("*/release-note.svg"))
+        path = candidates[-1] if candidates else path
     if not path.is_file():
         return ""
     svg = path.read_text(encoding="utf-8")
@@ -99,7 +103,7 @@ def release_reference():
 def build_prompt(commits, stat, areas, existing, prev, tag, version, reference=""):
     lines = [f"- {c['sha']} {c['subject']}" + (f"\n  {c['body']}" if c["body"] else "") for c in commits]
     changes = "\n".join(lines) or "- No commits found."
-    identity = f"\nIdentity reference from assets/releases/release-note.svg:\n{reference}\n" if reference else ""
+    identity = f"\nIdentity reference from the release banner:\n{reference}\n" if reference else ""
     return f"""Write release notes for {PROJECT} {version} ({tag}).
 {identity}
 Use the identity reference only for product name, tagline, platform naming, and tone.
@@ -269,8 +273,8 @@ def raw_url(rel_path, ref, tag):
 
 def asset_buttons(tag, version, ref):
     base = f"{REPO_URL}/releases/download/{tag}"
-    win = raw_url("assets/releases/btn-windows.svg", ref, tag)
-    lin = raw_url("assets/releases/btn-linux.svg", ref, tag)
+    win = raw_url(f"assets/releases/{tag}/btn-windows.svg", ref, tag)
+    lin = raw_url(f"assets/releases/{tag}/btn-linux.svg", ref, tag)
     return "\n".join([
         '<p align="center">',
         f'  <a href="{base}/tinydroid-v{version}.zip"><img src="{win}" alt="Download for Windows 64-bit" height="52"></a>',
@@ -279,16 +283,23 @@ def asset_buttons(tag, version, ref):
     ])
 
 
-def asset_table(tag, version):
+def asset_table(tag, version, include_packages=False):
     base = f"{REPO_URL}/releases/download/{tag}"
-    rows = [
+    rows = []
+    if include_packages:
+        rows += [
+            (f"tinydroid-v{version}.zip", "Windows 64-bit package"),
+            (f"tinydroid-v{version}-linux-x86_64.tar.xz", "Linux x86-64 package"),
+        ]
+    rows += [
         (f"tinydroid-v{version}.exe", "Windows program-only update asset"),
         (f"tinydroid-v{version}-linux-x86_64", "Linux program-only update asset"),
         ("update.json", "Signed updater manifest"),
         ("update.json.sig", "Ed25519 signature for the updater manifest"),
         ("SHA256SUMS", "SHA-256 checksums for the release files"),
     ]
-    out = ["| Also available | Purpose |", "| --- | --- |"]
+    heading = "Asset" if include_packages else "Also available"
+    out = [f"| {heading} | Purpose |", "| --- | --- |"]
     for name, purpose in rows:
         out.append(f"| [`{name}`]({base}/{name}) | {purpose} |")
     return "\n".join(out)
@@ -296,7 +307,7 @@ def asset_table(tag, version):
 
 def hero_url(tag, ref=""):
     root = Path(__file__).resolve().parent.parent
-    banner = root / "assets" / "releases" / "release-note.svg"
+    banner = root / "assets" / "releases" / tag / "release-note.svg"
     if banner.is_file():
         asset = banner
     else:
@@ -309,15 +320,15 @@ def hero_url(tag, ref=""):
 
 def highlights_url(tag, ref=""):
     root = Path(__file__).resolve().parent.parent
-    path = root / "assets" / "releases" / "release-highlights.svg"
+    path = root / "assets" / "releases" / tag / "release-highlights.svg"
     if not path.is_file():
         return ""
     return raw_url(path.relative_to(root).as_posix(), ref, tag)
 
 
-def render(tag, version, body, ref=""):
-    hero = hero_url(tag, ref)
-    highlights = highlights_url(tag, ref)
+def render(tag, version, body, ref="", artwork=True):
+    hero = hero_url(tag, ref) if artwork else ""
+    highlights = highlights_url(tag, ref) if artwork else ""
     if highlights:
         body = drop_section(body, "Highlights")
     badges = [
@@ -341,8 +352,21 @@ def render(tag, version, body, ref=""):
             '</p>',
             "",
         ]
-    out += [body.strip(), "", "## Downloads", "", asset_buttons(tag, version, ref), "", asset_table(tag, version), ""]
-    verify = raw_url("assets/releases/verification.svg", ref, tag)
+    downloads = []
+    if artwork:
+        downloads += [asset_buttons(tag, version, ref), ""]
+    downloads += [asset_table(tag, version, include_packages=not artwork)]
+    out += [body.strip(), "", "## Downloads", ""] + downloads + [""]
+    verify = raw_url(f"assets/releases/{tag}/verification.svg", ref, tag)
+    verification = []
+    if artwork:
+        verification += [
+            '<p align="center">',
+            f'  <img src="{verify}" alt="Verification chain: signed manifest, Ed25519 signature, SHA-256 checksums, Windows check" width="100%">',
+            '</p>',
+            "",
+        ]
+    verification.append("Release `update.json` is Ed25519 signed and verified against the pinned public key in the program before the updater parses it. Program binaries are not Authenticode code-signed. Verify downloads with `Get-FileHash` or `certutil` on Windows, or `sha256sum -c SHA256SUMS` on Linux.")
     out += [
         "## Install or update",
         "",
@@ -352,12 +376,7 @@ def render(tag, version, body, ref=""):
         "",
         "## Verification",
         "",
-        '<p align="center">',
-        f'  <img src="{verify}" alt="Verification chain: signed manifest, Ed25519 signature, SHA-256 checksums, Windows check" width="100%">',
-        '</p>',
-        "",
-        "Release `update.json` is Ed25519 signed and verified against the pinned public key in the program before the updater parses it. Program binaries are not Authenticode code-signed. Verify downloads with `Get-FileHash` or `certutil` on Windows, or `sha256sum -c SHA256SUMS` on Linux.",
-    ]
+    ] + verification
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -372,6 +391,7 @@ def main():
     ap.add_argument("--body-out", type=Path, default=None, help="Write the generated body without fixed sections")
     ap.add_argument("--body-in", type=Path, default=None, help="Render final notes from a saved body")
     ap.add_argument("--highlights-out", type=Path, default=None, help="Write up to three highlights as JSON")
+    ap.add_argument("--no-artwork", action="store_true", help="Render text-only notes without release SVG assets")
     args = ap.parse_args()
     if not args.out and not args.body_out:
         ap.error("give --out or --body-out")
@@ -383,7 +403,7 @@ def main():
         commits, stat, areas, existing = collect(args.tag, args.version, prev)
         body = None
         if args.use_ai:
-            prompt = build_prompt(commits, stat, areas, existing, prev, args.tag, args.version, release_reference())
+            prompt = build_prompt(commits, stat, areas, existing, prev, args.tag, args.version, release_reference(args.tag))
             if api_key():
                 for model in models():
                     try:
@@ -423,7 +443,7 @@ def main():
             print(args.body_out)
 
     if args.out:
-        notes = render(args.tag, args.version, body, args.ref)
+        notes = render(args.tag, args.version, body, args.ref, artwork=not args.no_artwork)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(notes, encoding="utf-8")
         print(args.out)

@@ -91,8 +91,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", required=True)
     ap.add_argument("--data", type=Path, default=None)
-    ap.add_argument("--out", type=Path, default=Path("assets/releases/release-highlights.svg"))
+    ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
+    out = args.out or Path("assets/releases") / args.tag / "release-highlights.svg"
     highlights = []
     if args.data and args.data.is_file():
         raw = args.data.read_text(encoding="utf-8").strip()
@@ -106,9 +107,9 @@ def main():
             "Signed update flow verified before publishing.",
             "Release automation and documentation refreshed.",
         ]
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(render(highlights, args.tag), encoding="utf-8")
-    print(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(render(highlights, args.tag), encoding="utf-8")
+    print(out)
 
 
 if __name__ == "__main__":

@@ -164,8 +164,9 @@ jobs:
         with: { name: for-the-check, path: target/x86_64-pc-windows-gnu/release/tinydroid.exe, retention-days: 1, if-no-files-found: error }
       - name: generate release banner and fixed release assets
         run: |
-          python3 tools/releasebanner.py --version "$VERSION" --tag "$TAG" --out assets/releases/release-note.svg
-          python3 tools/releaseextras.py --out-dir assets/releases
+          rel="assets/releases/$TAG"
+          python3 tools/releasebanner.py --version "$VERSION" --tag "$TAG" --out "$rel/release-note.svg"
+          python3 tools/releaseextras.py --out-dir "$rel"
       - name: generate release notes body and highlights
         env:
           AI_API_KEY: "${{ secrets.AI_API_KEY }}"
@@ -183,14 +184,14 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${{ inputs.publish }}" = "publish" ]; then args+=(--use-ai); fi
           python3 tools/releasenotes.py "${args[@]}"
       - name: generate release highlights strip
-        run: python3 tools/releasehighlights.py --tag "$TAG" --data "${{ runner.temp }}/highlights.json" --out assets/releases/release-highlights.svg
+        run: python3 tools/releasehighlights.py --tag "$TAG" --data "${{ runner.temp }}/highlights.json" --out "assets/releases/$TAG/release-highlights.svg"
       - name: commit the version bump and release artwork for a published manual release
         id: target
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "publish" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add host/Cargo.toml Cargo.lock host/win/tinydroid.rc host/win/tinydroid.manifest host/win/tinydroid.o assets/releases/release-note.svg assets/releases/release-highlights.svg assets/releases/btn-windows.svg assets/releases/btn-linux.svg assets/releases/verification.svg
+            git add host/Cargo.toml Cargo.lock host/win/tinydroid.rc host/win/tinydroid.manifest host/win/tinydroid.o "assets/releases/$TAG"
             if git diff --cached --quiet; then
               echo "Version bump already committed."
             else
@@ -202,7 +203,13 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: render release notes
         run: |
-          python3 tools/releasenotes.py --tag "$TAG" --version "$VERSION" --body-in "${{ runner.temp }}/body.md" --out "${{ runner.temp }}/notes.md" --ref "${{ steps.target.outputs.sha }}"
+          args=(--tag "$TAG" --version "$VERSION" --body-in "${{ runner.temp }}/body.md" --out "${{ runner.temp }}/notes.md")
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${{ inputs.publish }}" = "publish" ]; then
+            args+=(--ref "${{ steps.target.outputs.sha }}")
+          else
+            args+=(--no-artwork)
+          fi
+          python3 tools/releasenotes.py "${args[@]}"
           cat "${{ runner.temp }}/notes.md"
       - name: create the draft release
         run: |
