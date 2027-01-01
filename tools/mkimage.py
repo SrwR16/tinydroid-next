@@ -288,7 +288,7 @@ def add_certs(store, mozilla):
         return base64.b64decode(m[1]) if m else None
     have = {load(os.path.join(store, f)) for f in os.listdir(store)}; n = 0
     for f in sorted(os.listdir(mozilla)):
-        c = load(os.path.join(mozilla, f)) if f.endswith('.crt') else None
+        c = load(os.path.join(mozilla, f)) if f.endswith(('.crt', '.pem', '.0')) else None
         if c is None or c in have: continue
         # the name of the file is what the system looks for: a hash of the subject, as OpenSSL made it once
         _, o, _ = der(c, 0); _, o, _ = der(c, o)
@@ -301,7 +301,7 @@ def add_certs(store, mozilla):
         open(os.path.join(store, f'{h}.{i}'), 'w').write('-----BEGIN CERTIFICATE-----\n' + '\n'.join(b[x:x + 64] for x in range(0, len(b), 64)) + '\n-----END CERTIFICATE-----\n')
         have.add(c); n += 1
     print(f'  {n} root certificates added, {len(os.listdir(store))} in all')
-MOZILLA = '/usr/share/ca-certificates/mozilla'
+MOZILLA = next((p for p in ('/usr/share/ca-certificates/mozilla', '/etc/ca-certificates/extracted/cadir') if os.path.isdir(p)), '/usr/share/ca-certificates/mozilla')
 
 def notices(S, out):
     """What the authors of the system want to be told to whoever gets it: those parts of Google's list that speak of something in this image, and the lists of modules that are not in it"""

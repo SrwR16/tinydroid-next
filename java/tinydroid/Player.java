@@ -389,7 +389,7 @@ public final class Player implements Runnable {
         v = track(m, true); a = track(m, false);
         if (v != null && v[5] == 0) android.util.Log.w("MediaPlayer", "no decoder for " + codec(m, v[0]));
         if (a != null && a[5] != 0) aac = sound(m, a[0]);
-        if (v != null && v[5] != 0) { int k = sort(m, v[0]); hevc = k == 1; dec = Codec.open(k); configure(dec, m, v[0]); videoFeed = new Feed(v, null); }
+        if (v != null && v[5] != 0) { int kind = sort(m, v[0]); hevc = kind == 1; dec = Codec.open(kind); configure(dec, m, v[0]); videoFeed = new Feed(v, null); }
         if (dec == 0 && aac == 0) throw new Unsupported("no decoder for these tracks");
         if (aac != 0) { rate = rate(aac); ch = channels(aac); pcm = new short[2048 * ch]; audioFeed = new Feed(a, null); }
         dur = duration(m);
