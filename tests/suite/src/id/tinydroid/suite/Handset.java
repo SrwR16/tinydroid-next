@@ -93,9 +93,22 @@ class Handset {
             TelephonyManager t = s.getSystemService(TelephonyManager.class); eq(t.getSimState(), TelephonyManager.SIM_STATE_READY); eq(t.getSimCountryIso(), "id"); eq(SubscriptionManager.getDefaultSubscriptionId(), 1); eq(t.getNetworkCountryIso(), "id"); eq(t.getPhoneType(), TelephonyManager.PHONE_TYPE_GSM);
             // who may not read the state of the phone sees no card
             eq(s.getSystemService(SubscriptionManager.class).getActiveSubscriptionInfoList(), new ArrayList<>());
-            WifiManager w = (WifiManager) s.getApplicationContext().getSystemService(Context.WIFI_SERVICE); eq(w.isWifiEnabled(), true); eq(w.getMaxSignalLevel(), 4); eq(w.calculateSignalLevel(-90) + " " + w.calculateSignalLevel(-60), "0 3");
+            WifiManager w = (WifiManager) s.getApplicationContext().getSystemService(Context.WIFI_SERVICE); eq(w.getMaxSignalLevel(), 4); eq(w.calculateSignalLevel(-90) + " " + w.calculateSignalLevel(-60), "0 3");
+            if (w.isWifiEnabled()) {
+                WifiInfo i = w.getConnectionInfo();
+                String ssid = i.getSSID();
+                if (!WifiManager.UNKNOWN_SSID.equals(ssid)) {
+                    eq(ssid.startsWith("\"") && ssid.endsWith("\""), true);
+                    eq(i.getBSSID() != null && !i.getBSSID().equals("02:00:00:00:00:00"), true);
+                }
+            } else {
+                eq(w.getWifiState(), WifiManager.WIFI_STATE_DISABLED);
+                eq(w.getConnectionInfo().getSSID(), WifiManager.UNKNOWN_SSID);
+                eq(w.getScanResults().size(), 0);
+            }
             ConnectivityManager c = s.getSystemService(ConnectivityManager.class); eq(c.getRestrictBackgroundStatus(), ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED); Network n = c.getActiveNetwork(); if (n == null) return;
-            WifiInfo i = w.getConnectionInfo(); eq(i.getSSID(), WifiManager.UNKNOWN_SSID); eq(i.getRssi() > -60 && i.getLinkSpeed() > 100 && i.getIpAddress() == w.getDhcpInfo().ipAddress && i.getIpAddress() != 0, true);
+            WifiInfo i = w.getConnectionInfo(); eq(i.getIpAddress() == w.getDhcpInfo().ipAddress, true);
+            if (w.isWifiEnabled() && !WifiManager.UNKNOWN_SSID.equals(i.getSSID())) eq(i.getIpAddress() != 0, true);
             LinkProperties p = c.getLinkProperties(n); eq(p.getLinkAddresses().size(), 1); eq(p.getRoutes().size(), 2); eq(p.getLinkAddresses().get(0).getAddress().getHostAddress(), java.net.NetworkInterface.getByName("wlan0").getInterfaceAddresses().get(0).getAddress().getHostAddress());
         });
         s.test("bluetooth", () -> {

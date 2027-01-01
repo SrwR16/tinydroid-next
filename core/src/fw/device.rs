@@ -50,6 +50,28 @@ pub fn register(n: &mut Nats) {
     for s in ["resNetworkSend", "resNetworkQuery", "resNetworkResult", "resNetworkCancel", "getDnsNetwork"] { n.n(s, |vm, a| super::codec::ours(vm, a, "Ltinydroid/Names;")); }
     n.class("Ltinydroid/Radio;");
     n.n("servers", |vm, _| { let s = vm.host.servers(); Ok(vm.str_new(&s) as u64) });
+    fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
+    fn mac(b: [u8; 6]) -> String { b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(":") }
+    fn strings(vm: &mut Vm, f: &[String]) -> u64 {
+        let r: Vec<u32> = f.iter().map(|s| vm.str_new(s)).collect();
+        let c = vm.boot("Ljava/lang/String;");
+        let a = vm.array_of(c);
+        vm.arr_refs(a, &r) as u64
+    }
+    n.n("wifi", |vm, _| {
+        let Some(w) = vm.host.wifi() else { return Ok(0) };
+        let f = [w.interface, if w.up { "1".into() } else { "0".into() }, hex(&w.ssid), w.bssid.map(mac).unwrap_or_default(), w.rssi.map(|v| v.to_string()).unwrap_or_default(), w.frequency.map(|v| v.to_string()).unwrap_or_default(), w.link_speed.map(|v| v.to_string()).unwrap_or_default()];
+        Ok(strings(vm, &f))
+    });
+    n.n("wifiScanTrigger", |vm, _| Ok(vm.host.wifi_scan_trigger() as u64));
+    n.n("wifiScan", |vm, _| {
+        let list = vm.host.wifi_scan();
+        let mut f = Vec::with_capacity(list.len() * 5);
+        for w in list {
+            f.push(hex(&w.ssid)); f.push(mac(w.bssid)); f.push(w.frequency.to_string()); f.push(w.rssi.to_string()); f.push(w.capabilities);
+        }
+        Ok(strings(vm, &f))
+    });
     n.class("Ltinydroid/Vpn;");
     n.n("open", |vm, a| { let fd = vm.ext.files.add(crate::vfs::OpenFile { kind: crate::vfs::FKind::Tun, pos: 0, flags: 2 | if a.z(0) { 0 } else { crate::vfs::O_NONBLOCK }, path: "/dev/tun".into() }); Ok(crate::natives::io::new_fd(vm, fd) as u64) });
     n.n("there", |vm, _| Ok(vm.ext.files.fds.iter().flatten().any(|f| matches!(f.borrow().kind, crate::vfs::FKind::Tun)) as u64));

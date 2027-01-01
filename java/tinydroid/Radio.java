@@ -17,6 +17,11 @@ final class Radio {
     private static int number(String ip) { int n = 0, k = 0; for (String s : ip.split("\\.")) n |= Integer.parseInt(s) << 8 * k++; return n; }
     /** Who the computer asks for names, with commas between them. Sockets of apps are sockets of the computer, so they reach them too. */
     private static native String servers();
+    /** interface, up (1/0), SSID hex, BSSID, RSSI, frequency MHz, link speed Mbps; null if this computer has no wireless interface. */
+    private static native String[] wifi();
+    /** SSID hex, BSSID, frequency MHz, RSSI, capabilities for each network of the last host scan. */
+    private static native String[] wifiScan();
+    private static native boolean wifiScanTrigger();
     static List<java.net.InetAddress> names() {
         ArrayList<java.net.InetAddress> l = new ArrayList<>();
         for (String s : servers().split(",")) if (!s.isEmpty()) l.add(InetAddresses.parseNumericAddress(s));
@@ -34,25 +39,71 @@ final class Radio {
     }
 
     public abstract static class Wifi extends IWifiManager.Stub {
-        public int getWifiEnabledState() { return WifiManager.WIFI_STATE_ENABLED; }
-        /** A good connection that has no name: Android tells it only to apps that may know the place. */
+        private static boolean perm(String p, String pkg) { return Pm.get().perm(p, pkg) == 0; }
+        private static boolean op(int o, String pkg) { int m = Ops.get().mode(o, pkg); return m != android.app.AppOpsManager.MODE_IGNORED && m != android.app.AppOpsManager.MODE_ERRORED; }
+        private static boolean locationOn() { String m = Settings.get().get("secure", "location_mode"); return m == null || !m.equals("0"); }
+        /** As on Android 11: scan results and the SSID of the connected network need fine location, location on, and its AppOps switches. */
+        private static boolean mayLook(String pkg) { return perm(android.Manifest.permission.ACCESS_FINE_LOCATION, pkg) && locationOn() && op(android.app.AppOpsManager.OP_FINE_LOCATION, pkg) && op(android.app.AppOpsManager.OP_WIFI_SCAN, pkg); }
+        private static boolean up(String[] w) { return w != null && "1".equals(w[1]); }
+        private static boolean connected(String[] w) { return up(w) && !w[2].isEmpty(); }
+        public int getWifiEnabledState() { return up(wifi()) ? WifiManager.WIFI_STATE_ENABLED : WifiManager.WIFI_STATE_DISABLED; }
         public WifiInfo getConnectionInfo(String pkg, String feat) {
             WifiInfo i = new WifiInfo();
-            if (!Misc.online()) return i;
-            i.setBSSID(WifiInfo.DEFAULT_MAC_ADDRESS); i.setInetAddress(InetAddresses.parseNumericAddress(IP)); i.setSupplicantState(SupplicantState.COMPLETED);
-            i.setRssi(-50); i.setFrequency(5180); i.setWifiStandard(ScanResult.WIFI_STANDARD_11AC);
-            i.setLinkSpeed(433); i.setTxLinkSpeedMbps(433); i.setRxLinkSpeedMbps(433); i.setMaxSupportedTxLinkSpeedMbps(433); i.setMaxSupportedRxLinkSpeedMbps(433);
+            String[] w = wifi();
+            if (!up(w)) return i;
+            if (!connected(w)) { i.setSupplicantState(SupplicantState.DISCONNECTED); return i; }
+            i.setSupplicantState(SupplicantState.COMPLETED);
+            if (!w[4].isEmpty()) i.setRssi(Integer.parseInt(w[4]));
+            if (!w[5].isEmpty()) i.setFrequency(Integer.parseInt(w[5]));
+            if (!w[6].isEmpty()) { int s = Integer.parseInt(w[6]); i.setLinkSpeed(s); i.setTxLinkSpeedMbps(s); i.setRxLinkSpeedMbps(s); i.setMaxSupportedTxLinkSpeedMbps(s); i.setMaxSupportedRxLinkSpeedMbps(s); }
+            if (Misc.online()) i.setInetAddress(InetAddresses.parseNumericAddress(IP));
+            if (mayLook(pkg)) {
+                if (!w[3].isEmpty()) i.setBSSID(w[3]);
+                i.setSSID(WifiSsid.createFromHex(w[2]));
+            } else {
+                i.setBSSID(WifiInfo.DEFAULT_MAC_ADDRESS);
+            }
             return i;
+        }
+        public List<ScanResult> getScanResults(String pkg, String feat) {
+            ArrayList<ScanResult> l = new ArrayList<>();
+            if (!mayLook(pkg) || !up(wifi())) return l;
+            String[] f = wifiScan();
+            long at = SystemClock.elapsedRealtimeNanos() / 1000;
+            for (int k = 0; k + 4 < f.length; k += 5) {
+                ScanResult r = new ScanResult();
+                r.wifiSsid = WifiSsid.createFromHex(f[k]);
+                r.SSID = r.wifiSsid.toString();
+                r.BSSID = f[k + 1];
+                r.frequency = Integer.parseInt(f[k + 2]);
+                r.level = Integer.parseInt(f[k + 3]);
+                r.capabilities = f[k + 4] == null ? "" : f[k + 4];
+                r.timestamp = at;
+                l.add(r);
+            }
+            return l;
+        }
+        public boolean startScan(String pkg, String feat) {
+            if (!perm(android.Manifest.permission.CHANGE_WIFI_STATE, pkg)) throw new SecurityException("Caller " + pkg + " does not have CHANGE_WIFI_STATE");
+            if (!perm(android.Manifest.permission.ACCESS_FINE_LOCATION, pkg)) throw new SecurityException("Caller " + pkg + " does not have ACCESS_FINE_LOCATION");
+            if (!locationOn() || !op(android.app.AppOpsManager.OP_FINE_LOCATION, pkg) || !op(android.app.AppOpsManager.OP_WIFI_SCAN, pkg) || !op(android.app.AppOpsManager.OP_CHANGE_WIFI_STATE, pkg)) return false;
+            return up(wifi()) && wifiScanTrigger();
+        }
+        public boolean setWifiEnabled(String pkg, boolean on) {
+            if (!perm(android.Manifest.permission.CHANGE_WIFI_STATE, pkg)) throw new SecurityException("Caller " + pkg + " does not have CHANGE_WIFI_STATE");
+            if (!op(android.app.AppOpsManager.OP_CHANGE_WIFI_STATE, pkg)) return false;
+            return false;
         }
         public int calculateSignalLevel(int rssi) { int n = 0; for (int x : new int[] { -88, -77, -66, -55 }) if (rssi >= x) n++; return n; }
         public DhcpInfo getDhcpInfo() {
             DhcpInfo d = new DhcpInfo();
-            if (!Misc.online()) return d;
+            if (!connected(wifi()) || !Misc.online()) return d;
             d.ipAddress = number(IP); d.gateway = d.serverAddress = number(GATE); d.netmask = number("255.255.255.0"); d.leaseDuration = 86400;
             for (java.net.InetAddress a : names()) if (a instanceof java.net.Inet4Address) { if (d.dns1 == 0) d.dns1 = number(a.getHostAddress()); else if (d.dns2 == 0) d.dns2 = number(a.getHostAddress()); }
             return d;
         }
-        public boolean is5GHzBandSupported() { return true; }
+        public boolean is5GHzBandSupported() { return wifi() != null; }
+        public boolean isScanAlwaysAvailable() { return false; }
         /** Nobody can connect to this device. */
         public int startLocalOnlyHotspot(ILocalOnlyHotspotCallback cb, String pkg, String feat, SoftApConfiguration c) { return WifiManager.LocalOnlyHotspotCallback.ERROR_GENERIC; }
     }

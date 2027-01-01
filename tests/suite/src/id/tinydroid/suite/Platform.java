@@ -164,7 +164,19 @@ class Platform {
         });
         s.test("a wifi without a name", () -> {
             android.net.wifi.WifiManager w = s.getApplicationContext().getSystemService(android.net.wifi.WifiManager.class);
-            eq(w.isWifiEnabled(), true); eq(w.getConnectionInfo().getSSID(), "<unknown ssid>"); eq(w.getScanResults().size(), 0);
+            if (!w.isWifiEnabled()) {
+                eq(w.getConnectionInfo().getSSID(), android.net.wifi.WifiManager.UNKNOWN_SSID); eq(w.getScanResults().size(), 0);
+                return;
+            }
+            android.net.wifi.WifiInfo i = w.getConnectionInfo();
+            eq(i != null, true); eq(w.getScanResults() != null, true);
+            String ssid = i.getSSID();
+            eq(ssid != null && !ssid.isEmpty(), true);
+            if (!android.net.wifi.WifiManager.UNKNOWN_SSID.equals(ssid)) {
+                eq(ssid.startsWith("\"") && ssid.endsWith("\""), true);
+                eq(i.getBSSID() != null && !i.getBSSID().equals("02:00:00:00:00:00"), true);
+                for (android.net.wifi.ScanResult r : w.getScanResults()) { eq(r.SSID != null, true); eq(r.BSSID != null && r.BSSID.length() == 17, true); eq(r.frequency > 0, true); eq(r.level <= 0, true); }
+            }
         });
         s.test("downloads in the cache stay", () -> {
             // more than there is room for in memory (tests/suite.sh gives it 64 MB): one long file, and many that are not
