@@ -1,0 +1,85 @@
+# Publishes a draft release after its release branch pull request is merged.
+# Tagging and publishing happen only after merge, so main never changes before review.
+name: release-publish
+on:
+  pull_request:
+    types: [closed]
+permissions: { contents: write }
+concurrency: { group: release, cancel-in-progress: false }
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  publish:
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release/')
+    runs-on: ubuntu-24.04
+    env:
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - run: |
+          tag="${HEAD_REF#release/}"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag derived from $HEAD_REF"
+            exit 1
+          fi
+          if ! release=$(gh release view "$tag" --json isDraft,targetCommitish 2>/dev/null); then
+            echo "Release $tag is missing; cannot publish."
+            exit 1
+          fi
+          is_draft=$(printf '%s' "$release" | jq -r '.isDraft')
+          target=$(printf '%s' "$release" | jq -r '.targetCommitish')
+          delete_branch() {
+            if gh api "repos/$GH_REPO/git/ref/heads/$HEAD_REF" > /dev/null 2>&1; then
+              gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$HEAD_REF" > /dev/null
+            fi
+          }
+          if [ "$is_draft" != "true" ]; then
+            echo "Release $tag is already published; removing release branch if present."
+            delete_branch
+            exit 0
+          fi
+          if [ "$target" != "$HEAD_SHA" ]; then
+            echo "Release $tag targets $target, not merged pull request head $HEAD_SHA."
+            exit 1
+          fi
+          if ref=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" 2>/dev/null); then
+            ref_sha=$(printf '%s' "$ref" | jq -r '.object.sha')
+            if [ "$ref_sha" != "$HEAD_SHA" ]; then
+              echo "Tag $tag already exists at $ref_sha, not $HEAD_SHA."
+              exit 1
+            fi
+          else
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$HEAD_SHA" > /dev/null
+          fi
+          gh release edit "$tag" --draft=false --latest
+          delete_branch
+
+  discard:
+    if: github.event.pull_request.merged == false && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release/')
+    runs-on: ubuntu-24.04
+    env:
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - run: |
+          tag="${HEAD_REF#release/}"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag derived from $HEAD_REF"
+            exit 1
+          fi
+          if release=$(gh release view "$tag" --json isDraft 2>/dev/null); then
+            is_draft=$(printf '%s' "$release" | jq -r '.isDraft')
+            if [ "$is_draft" = "true" ]; then
+              echo "Deleting draft release $tag"
+              gh release delete "$tag" --yes
+            else
+              echo "Release $tag is published; leaving it."
+            fi
+          else
+            echo "No release $tag to delete."
+          fi
+          if gh api "repos/$GH_REPO/git/ref/heads/$HEAD_REF" > /dev/null 2>&1; then
+            echo "Deleting release branch $HEAD_REF"
+            gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$HEAD_REF" > /dev/null
+          fi
