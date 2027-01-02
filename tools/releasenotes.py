@@ -144,6 +144,7 @@ download table, credits, license terms, commercial contact, sponsor links, or fo
 
 Use these rules:
 - Begin with `## Summary` and 2-3 sentences describing what changed for users.
+- Include `## Highlights` with up to three bullets, one sentence each, for the main user-visible changes.
 - Then use only the sections that the commits support: `## Highlights`, `## Fixes`, `## Updates`, `## Verification`, `## Known limits`.
 - Use `## Known limits` only when a commit or manual note states a real limitation; do not invent one because a test is absent.
 - Keep it concise: at most 12 bullet points across all sections.

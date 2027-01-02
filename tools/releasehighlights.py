@@ -18,16 +18,8 @@ def clean(text):
     return text
 
 
-def shorten(text, limit=142):
-    text = clean(text)
-    if len(text) <= limit:
-        return text
-    cut = text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:.")
-    return cut + "..."
-
-
-def wrap(text, width=37, max_lines=4):
-    words = text.split()
+def wrap(text, width=37):
+    words = clean(text).split()
     lines = []
     current = ""
     for word in words:
@@ -38,20 +30,12 @@ def wrap(text, width=37, max_lines=4):
             if current:
                 lines.append(current)
             current = word
-        if len(lines) == max_lines:
-            break
-    if current and len(lines) < max_lines:
+    if current:
         lines.append(current)
-    if len(lines) == max_lines:
-        joined = " ".join(lines)
-        if len(joined) < len(text) and not joined.endswith("..."):
-            last = lines[-1]
-            lines[-1] = (last[: max(0, width - 3)].rstrip() + "...") if len(last) >= width - 3 else last
-    return lines[:max_lines]
+    return lines
 
 
-def card(x, index, text):
-    lines = wrap(shorten(text))
+def card(x, index, lines, height):
     tspans = []
     for i, line in enumerate(lines):
         y = 130 + i * 22
@@ -60,7 +44,7 @@ def card(x, index, text):
         )
     body = "\n      ".join(tspans) if tspans else ""
     return f"""    <g>
-      <rect x="{x}" y="62" width="352" height="170" rx="18" fill="#FFF7EA" stroke="#15120E" stroke-width="1.5"/>
+      <rect x="{x}" y="62" width="352" height="{height}" rx="18" fill="#FFF7EA" stroke="#15120E" stroke-width="1.5"/>
       <circle cx="{x + 34}" cy="94" r="14" fill="#2747FF"/>
       <text x="{x + 34}" y="99" font-family="{MONO}" font-size="12" font-weight="700" fill="#FFF7EA" text-anchor="middle">0{index}</text>
       <line x1="{x + 58}" y1="94" x2="{x + 112}" y2="94" stroke="#2747FF" stroke-opacity="0.35" stroke-width="2"/>
@@ -69,20 +53,24 @@ def card(x, index, text):
 
 
 def render(highlights, tag):
-    cards = "\n".join(card(44 + i * 380, i + 1, text) for i, text in enumerate(highlights[:3]))
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="256" viewBox="0 0 1200 256" role="img" aria-label="Release highlights for TinyDroid-Next {escape(tag)}">
+    cards = [(i, wrap(text)) for i, text in enumerate(highlights[:3], 1)]
+    max_lines = max((len(lines) for _, lines in cards), default=0)
+    height = max(170, 104 + max(0, max_lines - 1) * 22)
+    svg_height = height + 86
+    body = "\n".join(card(44 + (i - 1) * 380, i, lines, height) for i, lines in cards)
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="{svg_height}" viewBox="0 0 1200 {svg_height}" role="img" aria-label="Release highlights for TinyDroid-Next {escape(tag)}">
   <title>Release highlights for TinyDroid-Next {escape(tag)}</title>
   <style>
     .dot {{ animation: pulse 2.4s ease-in-out infinite; }}
     @keyframes pulse {{ 0%, 100% {{ opacity: 0.45; }} 50% {{ opacity: 1; }} }}
     @media (prefers-reduced-motion: reduce) {{ * {{ animation: none !important; }} }}
   </style>
-  <rect width="1200" height="256" rx="22" fill="#FFF7EA"/>
+  <rect width="1200" height="{svg_height}" rx="22" fill="#FFF7EA"/>
   <circle cx="49" cy="35" r="6" fill="#2747FF" class="dot"/>
   <text x="64" y="40" font-family="{MONO}" font-size="14" font-weight="700" letter-spacing="2.4" fill="#2747FF">WHAT CHANGED</text>
   <text x="1156" y="40" font-family="{MONO}" font-size="13" fill="#6E6456" text-anchor="end">{escape(tag)}</text>
-{cards}
-  <rect x="1" y="1" width="1198" height="254" rx="21" fill="none" stroke="#15120E" stroke-opacity="0.08"/>
+{body}
+  <rect x="1" y="1" width="1198" height="{svg_height - 2}" rx="21" fill="none" stroke="#15120E" stroke-opacity="0.08"/>
 </svg>
 """
 
