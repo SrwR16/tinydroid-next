@@ -247,6 +247,7 @@ fn decode_opts(vm: &mut Vm, d: Bytes, opts: Ref, pad: Ref) -> NRes {
     let long = i.w as i64 * i.h as i64 > crate::gfx::image::LONG;
     let mut to = wanted(cfg, &i);
     let hard = cfg == 7 && !mutable;
+    let reuse = if long || EAGER.load(std::sync::atomic::Ordering::Relaxed) { crate::gfx::image::reuse(&d, &i) } else { None };
     let (np, edges, thin, plain, tight) = (i.npatch, i.edges, vm.ext.fw.bmp565, plain && i.alpha, vm.full);
     if np.is_some() && to == Fmt::Rgb565 { to = Fmt::Rgba; }
     let make = move |d: &[u8]| -> Option<Bmp> {
@@ -262,13 +263,12 @@ fn decode_opts(vm: &mut Vm, d: Bytes, opts: Ref, pad: Ref) -> NRes {
         if plain { straight(&b); }
         Some(b)
     };
-    let again = crate::gfx::image::quick(&d, i.mime) && (long || EAGER.load(std::sync::atomic::Ordering::Relaxed));
     let work = move |d: Bytes| -> Made {
         let b = make(&d)?;
         b.hard.set(hard);
         b.space.set(label);
         if tight { b.soon(); }
-        if again { b.px.from(d.into_owned(), Box::new(make)); }
+        if let Some(ratio) = reuse { b.px.from_shared(std::sync::Arc::new(d.into_owned()), Box::new(make), ratio); }
         Some((Wish { np, edges, den, scale, mutable }, crate::gfx::image::Sole::new(b)))
     };
     // small ones are not copied; a file that is mapped is, because helpers touch nothing but memory of their own

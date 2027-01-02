@@ -204,11 +204,11 @@ impl Pixels {
     fn forget(&self) { if let Ok(mut f) = self.from.try_borrow_mut() { *f = None; } }
     /// `make` makes the same pixels of `d` whenever it is asked. Only for a file that is much smaller than what packing them would leave
     pub fn from(&self, d: Vec<u8>, make: Box<dyn Fn(&[u8]) -> Option<Bmp> + Send + Sync>) {
-        self.from_shared(Arc::new(d), make);
+        self.from_shared(Arc::new(d), make, 10);
     }
-    /// The same with bytes that are already shared, so a copy does not stay beside them
-    pub fn from_shared(&self, d: Arc<Vec<u8>>, make: Box<dyn Fn(&[u8]) -> Option<Bmp> + Send + Sync>) {
-        if !EAGER.load(Relaxed) && (self.len() < 1 << 18 || d.len() > self.len() / 10) { return; }
+    /// The same with bytes that are already shared, so a copy does not stay beside them. `ratio`: how many times larger the pixels may be than `d`
+    pub fn from_shared(&self, d: Arc<Vec<u8>>, make: Box<dyn Fn(&[u8]) -> Option<Bmp> + Send + Sync>, ratio: usize) {
+        if !EAGER.load(Relaxed) && (self.len() < 1 << 18 || d.len() > self.len() / ratio) { return; }
         let cap = (BUDGET.load(Relaxed) / 3).max(4 << 20);
         if !EAGER.load(Relaxed) && KEPT.load(Relaxed) + d.len() > cap { return; }
         KEPT.fetch_add(d.len(), Relaxed);
@@ -1066,6 +1066,16 @@ mod tests {
         assert!(b.px.leave());
         b.px.early().unwrap()();
         assert!(!b.px.land() && b.px.borrow().iter().all(|v| *v == 0));
+    }
+    /// A file is kept for making the pixels again only if it is small enough for how it is decoded.
+    #[test]
+    fn reuse_ratio() {
+        let b = Bmp::with(300, 300, Fmt::Rgba, vec![0; 360_000]);
+        let d = Arc::new(vec![0; 80_000]);
+        b.px.from_shared(d.clone(), Box::new(|_| None), 10);
+        assert!(!b.px.again());
+        b.px.from_shared(d, Box::new(|_| None), 4);
+        assert!(b.px.again());
     }
     /// A photo that stays packed: its own memory has something else, so a line that was not asked for would be seen.
     #[test]
