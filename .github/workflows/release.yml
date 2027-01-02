@@ -257,20 +257,49 @@ jobs:
         id: target
         run: |
           if [ "$MODE" = "release-pr" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git switch -c "release/$TAG"
+            base=$(git rev-parse HEAD)
+            branch="release/$TAG"
             git add host/Cargo.toml Cargo.lock host/win/tinydroid.rc host/win/tinydroid.manifest host/win/tinydroid.o "assets/releases/$TAG" assets/releases/shared
-            if git diff --cached --quiet; then
-              echo "Version and artwork already match $TAG; creating a release commit."
-              git commit --allow-empty -m "Release $TAG"
-            else
-              git commit -m "Release $TAG"
+            changes=$(mktemp)
+            echo '{"additions":[],"deletions":[]}' > "$changes"
+            while IFS=$'\t' read -r status path; do
+              [ -n "$path" ] || continue
+              case "$status" in
+                A|M)
+                  jq --arg path "$path" --arg contents "$(base64 -w0 -- "$path")" \
+                    '.additions += [{path: $path, contents: $contents}]' "$changes" > "$changes.next"
+                  ;;
+                D)
+                  jq --arg path "$path" '.deletions += [{path: $path}]' "$changes" > "$changes.next"
+                  ;;
+                *)
+                  echo "Unsupported change status $status for $path"
+                  exit 1
+                  ;;
+              esac
+              mv "$changes.next" "$changes"
+            done < <(git diff --cached --name-status --no-renames HEAD -- host/Cargo.toml Cargo.lock host/win/tinydroid.rc host/win/tinydroid.manifest host/win/tinydroid.o "assets/releases/$TAG" assets/releases/shared)
+            if gh api "repos/$GH_REPO/git/ref/heads/$branch" > /dev/null 2>&1; then
+              echo "Release branch $branch already exists; refusing to overwrite it."
+              exit 1
             fi
-            git push origin "HEAD:refs/heads/release/$TAG"
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$base" > /dev/null
+            payload=$(jq -n \
+              --arg query 'mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid signature { isValid state wasSignedByGitHub } } } }' \
+              --arg repo "$GH_REPO" --arg branch "$branch" --arg base "$base" \
+              --arg headline "Release $TAG" \
+              --slurpfile changes "$changes" \
+              '{query: $query, variables: {input: {branch: {repositoryNameWithOwner: $repo, branchName: $branch}, expectedHeadOid: $base, message: {headline: $headline}, fileChanges: $changes[0]}}}')
+            out=$(gh api graphql --input - <<< "$payload") || { echo "$out"; exit 1; }
+            oid=$(printf '%s' "$out" | jq -r '.data.createCommitOnBranch.commit.oid // empty')
+            [ -n "$oid" ] || { echo "$out"; exit 1; }
+            printf '%s' "$out" | jq -e '.data.createCommitOnBranch.commit.signature | .isValid and .wasSignedByGitHub' > /dev/null
+            echo "Created signed release commit $oid on $branch"
+            echo "sha=$oid" >> "$GITHUB_OUTPUT"
+          else
+            sha=$(git rev-parse HEAD)
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
           fi
-          sha=$(git rev-parse HEAD)
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: render release notes
         run: |
           args=(--tag "$TAG" --version "$VERSION" --body-in "${{ runner.temp }}/body.md" --out "${{ runner.temp }}/notes.md")
