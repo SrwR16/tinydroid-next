@@ -84,7 +84,7 @@ public class Suite extends Activity {
     }
     void all() {
         if (prop("debug.only").equals("few")) World.few(this);
-        Read.all(this); Keys.all(this); Gallery.all(this); Other.all(this); Answers.all(this); World.all(this); Letters.all(this); Tables.all(this); Fingers.all(this); Broadcasts.all(this); Phonebook.all(this); Services.all(this); Pages.all(this); Toolkit.all(this); Sound.all(this); Platform.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Native.all(this); Disk.all(this); Rotate.all(this); Bitmaps.all(this); Surfaces.all(this); Logins.all(this); Handset.all(this); Text.all(this); Stress.all(this); Robust.all(this);
+        Read.all(this); Keys.all(this); Gallery.all(this); Other.all(this); Answers.all(this); World.all(this); Letters.all(this); Tables.all(this); Fingers.all(this); Broadcasts.all(this); Phonebook.all(this); Services.all(this); Pages.all(this); Toolkit.all(this); Sound.all(this); Hardware.all(this); Platform.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Native.all(this); Disk.all(this); Rotate.all(this); Bitmaps.all(this); Surfaces.all(this); Logins.all(this); Handset.all(this); Text.all(this); Stress.all(this); Robust.all(this);
         test("keys", () -> {
             KeyPairGenerator g = KeyPairGenerator.getInstance("EC"); g.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
             KeyPair a = g.generateKeyPair(), b = g.generateKeyPair();

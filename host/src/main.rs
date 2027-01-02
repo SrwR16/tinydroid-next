@@ -18,6 +18,7 @@ mod cold;
 mod console;
 mod disk;
 mod fonts;
+mod hardware;
 mod link;
 mod net;
 mod one;
@@ -52,7 +53,7 @@ use tinydroid_core::tr;
 /// Where the picture goes
 #[derive(Clone)]
 enum View { Nowhere, Front(std::rc::Rc<std::cell::RefCell<dyn serve::Front>>), #[cfg(windows)] Window }
-struct H { data: String, /* a file with code that is being written (vault.rs) */ shelf: Option<std::fs::File>, t0: std::time::Instant, seen: std::cell::Cell<(u64, u64)>, quiet: i32, net: net::Net, sound: std::rc::Rc<std::cell::RefCell<Sound>>, mic: os::sound::Mic, cam: os::camera::Cam, bt: os::bluetooth::Bt, view: View, fonts: fonts::Fonts, wifi: Vec<WifiScan> }
+struct H { data: String, /* a file with code that is being written (vault.rs) */ shelf: Option<std::fs::File>, t0: std::time::Instant, seen: std::cell::Cell<(u64, u64)>, quiet: i32, net: net::Net, sound: std::rc::Rc<std::cell::RefCell<Sound>>, mic: hardware::Mic, cam: hardware::Camera, bt: os::bluetooth::Bt, view: View, fonts: fonts::Fonts, wifi: Vec<WifiScan> }
 /// The test app has said that it is done.
 static SUITE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// What the device plays, on its way to the window
@@ -88,7 +89,7 @@ impl Host for H {
     fn microphone_ready(&self) -> bool { self.mic.ready() }
     fn microphone_close(&mut self) { self.mic.close() }
     fn location(&self) -> Option<(f64, f64, f64)> {
-        let s = std::env::var("TINYDROID_LOCATION").ok()?;
+        let Ok(s) = std::env::var("TINYDROID_LOCATION") else { return hardware::fake_location() };
         let mut w = s.split(',').map(|x| x.trim().parse::<f64>().ok());
         let lat = w.next()??;
         let lon = w.next()??;
@@ -96,7 +97,7 @@ impl Host for H {
         if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) { return None; }
         Some((lat, lon, acc))
     }
-    fn camera_count(&self) -> usize { os::camera::count() }
+    fn camera_count(&self) -> usize { hardware::Camera::count() }
     fn camera_open(&mut self, width: u32, height: u32) -> bool { self.cam.open(width, height) }
     fn camera_size(&self) -> (u32, u32) { self.cam.size() }
     fn camera_read(&mut self, out: &mut [u8]) -> usize { self.cam.read(out) }
