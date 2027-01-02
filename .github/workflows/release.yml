@@ -1,5 +1,6 @@
 # Builds the packages from nothing (tools/release.sh), verifies the signed manifest and checksums,
-# tries the Windows package on a real Windows runner, and publishes only after every check passes.
+# tries the Windows package on a real Windows runner, and opens a release pull request for manual
+# publish runs. Merging that pull request tags the tested commit and publishes the draft release.
 # Manual or once a week, not on every push. Manual run: choose patch, minor, or major.
 # publish defaults to dry-run, so a manual run only builds, tests the next version, and deletes its draft.
 name: release
@@ -23,7 +24,9 @@ on:
         options:
           - dry-run
           - publish
-permissions: { contents: write }
+permissions:
+  contents: write
+  pull-requests: write
 concurrency: { group: release, cancel-in-progress: false }
 env:
   GH_TOKEN: ${{ github.token }}
@@ -36,15 +39,62 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       skip: ${{ steps.version.outputs.skip }}
+      mode: ${{ steps.version.outputs.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
       - id: version
         run: |
-          echo "Release input: event=$GITHUB_EVENT_NAME bump=${{ inputs.bump }} publish=${{ inputs.publish }}"
+          echo "Release input: event=$GITHUB_EVENT_NAME ref=$GITHUB_REF_TYPE bump=${{ inputs.bump }} publish=${{ inputs.publish }}"
           git fetch --tags --force
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${{ inputs.publish }}" = publish ]; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then mode=tag-publish; else mode=release-pr; fi
+          else
+            mode=dry-run
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Release mode: $mode"
+          if [ "$mode" = release-pr ] && [ "$GITHUB_REF_NAME" != "${{ github.event.repository.default_branch }}" ]; then
+            echo "Run a publish release from ${{ github.event.repository.default_branch }}."
+            exit 1
+          fi
+
+          # Open or merged pending release pull requests keep their drafts for the next run.
+          open_prs=$(gh pr list --state open --limit 100 --json headRefName,isCrossRepository --jq '.[] | select(.isCrossRepository == false) | .headRefName | select(startswith("release/"))')
+          if [ -n "$open_prs" ]; then
+            if [ "$mode" = release-pr ]; then
+              echo "Cannot start a release while release pull requests are open:"
+              echo "$open_prs"
+              exit 1
+            fi
+            echo "Skipping release while release pull requests are open:"
+            echo "$open_prs"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          drafts=$(gh release list --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName')
+          waiting=""
+          for d in $drafts; do
+            [ -n "$d" ] || continue
+            merged=$(gh pr list --state merged --head "release/$d" --json number,isCrossRepository --jq '.[] | select(.isCrossRepository == false) | .number')
+            if [ -n "$merged" ]; then waiting="$waiting $d"; fi
+          done
+          if [ -n "$waiting" ]; then
+            if [ "$mode" = release-pr ]; then
+              echo "Cannot start a release while draft releases wait for merged pull requests to publish:$waiting"
+              exit 1
+            fi
+            echo "Skipping release while draft releases wait for merged pull requests to publish:$waiting"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           # Clear drafts left by a canceled or failed run so a retry works.
-          gh release list --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName' | while IFS= read -r d; do
+          for d in $drafts; do
             [ -n "$d" ] || continue
             echo "Removing stale draft release $d"
             gh release delete "$d" --yes > /dev/null 2>&1 || true
@@ -52,19 +102,26 @@ jobs:
               gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$d" > /dev/null 2>&1 || true
             fi
           done
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            branches=$(gh api --paginate "repos/$GH_REPO/branches?per_page=100" --jq '.[].name | select(startswith("release/v"))')
+            for branch in $branches; do
+              [ -n "$branch" ] || continue
+              echo "Removing stale release branch $branch"
+              gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$branch" > /dev/null 2>&1 || true
+            done
+          fi
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             tag="$GITHUB_REF_NAME"
             version="${tag#v}"
             current=v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
             [ "$tag" = "$current" ] || { echo "The tag has to be the version in host/Cargo.toml, $current."; exit 1; }
           else
-            latest=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+            latest=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
             [ -n "$latest" ] || latest=$(git tag --list 'v*' --sort=-v:refname | head -1)
             latest=${latest:-v0.0.0}
             current=$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
-            # A published run commits the version bump before the Windows check finishes. If that
-            # run fails or is canceled, main is already ahead of the latest published release.
-            # Resume that unfinished version instead of bumping past it or rewriting it.
+            # If main is already ahead of the latest published release, resume that unfinished
+            # version instead of bumping past it or rewriting it.
             if [ -n "$current" ] && [ "$current" != "${latest#v}" ] && [ "$(printf '%s\n%s\n' "${latest#v}" "$current" | sort -V | tail -1)" = "$current" ]; then
               version="$current"
               tag="v${version}"
@@ -106,6 +163,7 @@ jobs:
     env:
       TAG: ${{ needs.plan.outputs.tag }}
       VERSION: ${{ needs.plan.outputs.version }}
+      MODE: ${{ needs.plan.outputs.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
@@ -172,42 +230,63 @@ jobs:
       - name: generate release notes body and highlights
         env:
           AI_API_KEY: "${{ secrets.AI_API_KEY }}"
+          AI_API_KEY_2: "${{ secrets.AI_API_KEY_2 }}"
+          AI_API_KEY_3: "${{ secrets.AI_API_KEY_3 }}"
           TOKENHARBOR_API_KEY: "${{ secrets.TOKENHARBOR_API_KEY }}"
+          TOKENHARBOR_API_KEY_2: "${{ secrets.TOKENHARBOR_API_KEY_2 }}"
+          TOKENHARBOR_API_KEY_3: "${{ secrets.TOKENHARBOR_API_KEY_3 }}"
           OPENAI_API_KEY: "${{ secrets.OPENAI_API_KEY }}"
+          OPENAI_API_KEY_2: "${{ secrets.OPENAI_API_KEY_2 }}"
+          OPENAI_API_KEY_3: "${{ secrets.OPENAI_API_KEY_3 }}"
           AI_API_BASE: "${{ vars.AI_API_BASE }}"
           AI_MODEL: "${{ vars.AI_MODEL }}"
           AI_MODELS: "${{ vars.AI_MODELS }}"
           ANTHROPIC_API_KEY: "${{ secrets.ANTHROPIC_API_KEY }}"
+          ANTHROPIC_API_KEY_2: "${{ secrets.ANTHROPIC_API_KEY_2 }}"
+          ANTHROPIC_API_KEY_3: "${{ secrets.ANTHROPIC_API_KEY_3 }}"
           ANTHROPIC_MODEL: "${{ vars.ANTHROPIC_MODEL }}"
         run: |
-          prev=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1)
+          prev=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1 || true)
           args=(--tag "$TAG" --version "$VERSION" --body-out "${{ runner.temp }}/body.md" --highlights-out "${{ runner.temp }}/highlights.json")
           [ -z "$prev" ] || args+=(--previous "$prev")
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${{ inputs.publish }}" = "publish" ]; then args+=(--use-ai); fi
+          if [ "$MODE" != "dry-run" ]; then args+=(--use-ai); fi
           python3 tools/releasenotes.py "${args[@]}"
       - name: generate release highlights strip
         run: python3 tools/releasehighlights.py --tag "$TAG" --data "${{ runner.temp }}/highlights.json" --out "assets/releases/$TAG/release-highlights.svg"
-      - name: commit the version bump and release artwork for a published manual release
+      - name: commit the version bump and release artwork for a release pull request
         id: target
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "publish" ]; then
+          if [ "$MODE" = "release-pr" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "release/$TAG"
             git add host/Cargo.toml Cargo.lock host/win/tinydroid.rc host/win/tinydroid.manifest host/win/tinydroid.o "assets/releases/$TAG" assets/releases/shared
             if git diff --cached --quiet; then
-              echo "Version bump already committed."
+              echo "Version and artwork already match $TAG; creating a release commit."
+              git commit --allow-empty -m "Release $TAG"
             else
               git commit -m "Release $TAG"
-              git push origin HEAD:main
             fi
+            git push origin "HEAD:refs/heads/release/$TAG"
           fi
           sha=$(git rev-parse HEAD)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: render release notes
         run: |
           args=(--tag "$TAG" --version "$VERSION" --body-in "${{ runner.temp }}/body.md" --out "${{ runner.temp }}/notes.md")
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${{ inputs.publish }}" = "publish" ]; then
+          if [ "$MODE" = "release-pr" ]; then
             args+=(--ref "${{ steps.target.outputs.sha }}")
+          elif [ "$MODE" = "tag-publish" ]; then
+            artwork=true
+            for f in "assets/releases/$TAG/release-note.svg" "assets/releases/$TAG/release-highlights.svg" \
+              assets/releases/shared/btn-windows.svg assets/releases/shared/btn-linux.svg assets/releases/shared/verification.svg; do
+              git cat-file -e "$TAG:$f" 2>/dev/null || artwork=false
+            done
+            if [ "$artwork" = true ]; then
+              args+=(--ref "$TAG")
+            else
+              args+=(--no-artwork)
+            fi
           else
             args+=(--no-artwork)
           fi
@@ -226,9 +305,35 @@ jobs:
     uses: ./.github/workflows/windows.yml
     with: { tag: '${{ needs.plan.outputs.tag }}', program: for-the-check, assets: release-assets }
 
+  open-pr:
+    needs: [plan, packages, windows]
+    if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.mode == 'release-pr' && needs.packages.result == 'success' && needs.windows.result == 'success'
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - run: |
+          gh pr create --base main --head "release/$TAG" --title "Release $TAG" --body "$(cat <<EOF
+          ## Why
+          Publish release $TAG through review before tagging or making the release public.
+
+          ## What changed
+          - Updated version files and release artwork on release/$TAG.
+          - Built and checked packages, signed manifest, checksums, and Windows package.
+          - Created draft release $TAG from the tested commit ${{ needs.packages.outputs.target }}.
+
+          ## Verification
+          - Manifest, signature, checksum, and Linux smoke checks passed.
+          - Windows package check passed on a real Windows runner.
+          - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          Merging this pull request tags the tested commit and publishes the existing draft release.
+          EOF
+          )"
+
   publish:
     needs: [plan, packages, windows]
-    if: needs.plan.outputs.skip != 'true' && inputs.publish == 'publish'
+    if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.mode == 'tag-publish'
     runs-on: ubuntu-24.04
     env:
       TAG: ${{ needs.plan.outputs.tag }}
@@ -249,20 +354,31 @@ jobs:
 
   # a failed build leaves no draft release or auto-created tag behind
   cleanup:
-    needs: [plan, packages, windows]
-    if: ${{ always() && needs.plan.outputs.skip != 'true' && (needs.packages.result == 'failure' || needs.packages.result == 'cancelled' || needs.windows.result == 'failure' || needs.windows.result == 'cancelled') }}
+    needs: [plan, packages, windows, open-pr]
+    if: ${{ always() && needs.plan.outputs.skip != 'true' && (needs.packages.result == 'failure' || needs.packages.result == 'cancelled' || needs.windows.result == 'failure' || needs.windows.result == 'cancelled' || needs.open-pr.result == 'failure' || needs.open-pr.result == 'cancelled') }}
     runs-on: ubuntu-24.04
     env:
       TAG: ${{ needs.plan.outputs.tag }}
+      MODE: ${{ needs.plan.outputs.mode }}
     steps:
       - run: |
           if gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null | grep -q true; then gh release delete "$TAG" --yes; fi
           if [ "$GITHUB_REF_TYPE" != tag ]; then gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$TAG" > /dev/null 2>&1 || true; fi
+          if [ "$MODE" = "release-pr" ]; then
+            prs=$(gh pr list --head "release/$TAG" --state open --json number,isCrossRepository --jq '.[] | select(.isCrossRepository == false) | .number')
+            for pr in $prs; do
+              [ -n "$pr" ] || continue
+              echo "Closing release pull request #$pr"
+              gh pr close "$pr" || true
+            done
+            echo "Removing release branch release/$TAG"
+            gh api -X DELETE "repos/$GH_REPO/git/refs/heads/release/$TAG" > /dev/null 2>&1 || true
+          fi
 
   # only tried: the draft goes, whatever Windows said about it
   tried:
     needs: [plan, packages, windows]
-    if: always() && inputs.publish != 'publish' && needs.plan.outputs.skip == 'false' && needs.packages.result == 'success' && needs.windows.result == 'success' && needs.packages.outputs.tag != ''
+    if: always() && needs.plan.outputs.mode == 'dry-run' && needs.plan.outputs.skip == 'false' && needs.packages.result == 'success' && needs.windows.result == 'success' && needs.packages.outputs.tag != ''
     runs-on: ubuntu-24.04
     env: { TAG: '${{ needs.plan.outputs.tag }}' }
     steps:

@@ -2,8 +2,11 @@
 """Generate a branded Markdown release message from git history since the last tag.
 
 Uses Token Harbor by default with the free models deepseek-v4.1-flash:free and
-mimo-v2.6-flash:free. Falls back to a deterministic changelog if no key is set,
-the release is a dry run, or every configured model fails.
+mimo-v2.6-flash:free. Tries up to three keys per provider family (the base
+variable plus _2 and _3), then Anthropic keys. Falls back to a deterministic
+changelog if no key is set, the release is a dry run, or every configured key
+and model fails. Only commits touching application paths, excluding release
+metadata-only commits, are collected.
 """
 import argparse
 import html
@@ -20,6 +23,14 @@ REPO = "SrwR16/tinydroid-next"
 REPO_URL = f"https://github.com/{REPO}"
 DEFAULT_BASE = "https://tokenharbor.ai/v1"
 DEFAULT_MODELS = ["deepseek-v4.1-flash:free", "mimo-v2.6-flash:free"]
+APP_PATHS = ("core/", "host/", "java/", "web/", "apps/", "lang/")
+RELEASE_METADATA_FILES = {
+    "host/Cargo.toml",
+    "Cargo.lock",
+    "host/win/tinydroid.rc",
+    "host/win/tinydroid.manifest",
+    "host/win/tinydroid.o",
+}
 
 
 def git(*args):
@@ -45,9 +56,15 @@ def strip_title(text):
     return "\n".join(lines).strip()
 
 
+def release_metadata_only(sha):
+    files = [f for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).splitlines() if f]
+    app_files = [f for f in files if f.startswith(APP_PATHS)]
+    return bool(app_files) and all(f in RELEASE_METADATA_FILES for f in app_files)
+
+
 def collect(tag, version, prev):
     rng = commit_range(prev, tag)
-    log = git("log", rng, "--no-merges", "--pretty=format:%h%x09%s%x09%b%x1e")
+    log = git("log", rng, "--no-merges", "--pretty=format:%h%x09%s%x09%b%x1e", "--", *APP_PATHS)
     commits = []
     for raw in log.split("\x1e"):
         raw = raw.strip()
@@ -58,12 +75,12 @@ def collect(tag, version, prev):
             continue
         sha, subject = parts[0].strip(), parts[1].strip()
         body = parts[2].strip() if len(parts) > 2 else ""
-        if subject.startswith("Release v"):
+        if re.fullmatch(r"Release v\d+\.\d+\.\d+", subject) or release_metadata_only(sha):
             continue
         commits.append({"sha": sha, "subject": subject, "body": body[:800]})
     diff_range = f"{prev}..HEAD" if prev else "HEAD~20..HEAD"
-    stat = git("diff", "--stat", diff_range)
-    files = git("diff", "--name-only", diff_range).splitlines()
+    stat = git("diff", "--stat", diff_range, "--", *APP_PATHS)
+    files = git("diff", "--name-only", diff_range, "--", *APP_PATHS).splitlines()
     areas = sorted({f.split("/")[0] for f in files if "/" in f and not f.startswith(".")})
     existing = ""
     note = Path("docs/releases") / f"{tag}.md"
@@ -136,11 +153,34 @@ Use these rules:
 - Mention Linux, Windows, and browser only where changes relate to them.
 - No emojis, no em dashes, no marketing adjectives, and no filler.
 - Do not mention Tinydroid credit, licensing, commercial contact, or sponsors.
+- Describe changes to the application only. Ignore repository maintenance such as workflow files, release tooling, documentation, website, release artwork and other assets, tests, and build scripts.
 """
 
 
-def api_key():
-    return os.environ.get("AI_API_KEY") or os.environ.get("TOKENHARBOR_API_KEY") or os.environ.get("OPENAI_API_KEY")
+KEY_SLOTS = ("", "_2", "_3")
+ANTHROPIC_BASE = "https://api.anthropic.com/v1"
+
+
+def family_keys(family, seen):
+    keys = []
+    for slot, suffix in enumerate(KEY_SLOTS, 1):
+        value = os.environ.get(f"{family}{suffix}", "").strip()
+        if value and value not in seen:
+            seen.add(value)
+            keys.append((slot, value))
+    return keys
+
+
+def openai_keys():
+    keys = []
+    seen = set()
+    for family in ("AI_API_KEY", "TOKENHARBOR_API_KEY", "OPENAI_API_KEY"):
+        keys.extend(family_keys(family, seen))
+    return keys
+
+
+def anthropic_keys():
+    return family_keys("ANTHROPIC_API_KEY", set())
 
 
 def api_base():
@@ -162,8 +202,15 @@ def models():
     return out
 
 
-def call_openai(prompt, model):
-    key = api_key()
+def anthropic_model():
+    return os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+
+
+def redact(message, key):
+    return message.replace(key, "***") if key else message
+
+
+def call_openai(prompt, model, key):
     if not key:
         return None
     body = json.dumps({
@@ -185,11 +232,10 @@ def call_openai(prompt, model):
     return data["choices"][0]["message"]["content"].strip()
 
 
-def call_anthropic(prompt):
-    key = os.environ.get("ANTHROPIC_API_KEY")
+def call_anthropic(prompt, key):
     if not key:
         return None
-    model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+    model = anthropic_model()
     body = json.dumps({
         "model": model,
         "max_tokens": 1800,
@@ -198,7 +244,7 @@ def call_anthropic(prompt):
         "messages": [{"role": "user", "content": prompt}],
     }).encode()
     req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
+        f"{ANTHROPIC_BASE}/messages",
         data=body,
         headers={"x-api-key": key, "anthropic-version": "2023-06-01", "Content-Type": "application/json"},
         method="POST",
@@ -206,6 +252,37 @@ def call_anthropic(prompt):
     with urllib.request.urlopen(req, timeout=90) as r:
         data = json.load(r)
     return "\n".join(block.get("text", "") for block in data.get("content", []) if block.get("type") == "text").strip()
+
+
+def try_openai(prompt):
+    base = api_base()
+    for slot, key in openai_keys():
+        for model in models():
+            try:
+                body = call_openai(prompt, model, key)
+            except Exception as e:
+                print(f"releasenotes: {base} key {slot} model {model} failed: {redact(str(e), key)}", file=sys.stderr)
+                continue
+            if body:
+                print(f"releasenotes: generated with {base} key {slot} model {model}")
+                return body
+            print(f"releasenotes: {base} key {slot} model {model} returned an empty response", file=sys.stderr)
+    return None
+
+
+def try_anthropic(prompt):
+    model = anthropic_model()
+    for slot, key in anthropic_keys():
+        try:
+            body = call_anthropic(prompt, key)
+        except Exception as e:
+            print(f"releasenotes: Anthropic {ANTHROPIC_BASE} key {slot} model {model} failed: {redact(str(e), key)}", file=sys.stderr)
+            continue
+        if body:
+            print(f"releasenotes: generated with Anthropic {ANTHROPIC_BASE} key {slot} model {model}")
+            return body
+        print(f"releasenotes: Anthropic {ANTHROPIC_BASE} key {slot} model {model} returned an empty response", file=sys.stderr)
+    return None
 
 
 def fallback_body(tag, version, prev, commits, existing):
@@ -404,25 +481,10 @@ def main():
         body = None
         if args.use_ai:
             prompt = build_prompt(commits, stat, areas, existing, prev, args.tag, args.version, release_reference(args.tag))
-            if api_key():
-                for model in models():
-                    try:
-                        body = call_openai(prompt, model)
-                    except Exception as e:
-                        print(f"releasenotes: model {model} failed: {e}", file=sys.stderr)
-                        body = None
-                        continue
-                    if body:
-                        print(f"releasenotes: generated with {api_base()} model {model}")
-                        break
-            elif os.environ.get("ANTHROPIC_API_KEY"):
-                try:
-                    body = call_anthropic(prompt)
-                except Exception as e:
-                    print(f"releasenotes: Anthropic request failed, using fallback: {e}", file=sys.stderr)
-                    body = None
-                if body:
-                    print("releasenotes: generated with Anthropic")
+            if openai_keys() or anthropic_keys():
+                body = try_openai(prompt)
+                if not body:
+                    body = try_anthropic(prompt)
             else:
                 print("releasenotes: no AI key configured, using fallback", file=sys.stderr)
         if not body:
