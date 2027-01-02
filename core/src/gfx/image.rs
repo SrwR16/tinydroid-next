@@ -2,6 +2,7 @@
 //! Image decoding. PNG is decoded row by row, so a downsampled image never
 //! exists at full size in memory. JPEG and WebP without loss use pure-Rust crates.
 use super::paint::*;
+use std::io::{BufReader, Read, Seek, SeekFrom};
 
 #[derive(Default)]
 pub struct Info { pub w: i32, pub h: i32, pub mime: &'static str, pub npatch: Option<Vec<u8>>, /* of a stretched picture: how much lies outside of what one sees, and its shadow (npLb, npOl) */ pub edges: Option<Vec<u8>>, pub alpha: bool, /* one channel */ pub gray: bool, /* 16 bits for each */ pub deep: bool }
@@ -66,6 +67,8 @@ fn whole_line(s: &[u8], o: &mut [u32]) {
 use plain_line as whole_line;
 fn plain_line(s: &[u8], o: &mut [u32]) { for (o, p) in o.iter_mut().zip(s.chunks_exact(4)) { *o = scale(u32::from_le_bytes([p[0], p[1], p[2], 255]), p[3] as u32); } }
 fn solid_line(s: &[u8], o: &mut [u32]) { for (o, p) in o.iter_mut().zip(s.chunks_exact(3)) { *o = u32::from_le_bytes([p[0], p[1], p[2], 255]); } }
+/// Like `solid_line` for decoded RGBA whose alpha is not used
+fn opaque_line(s: &[u8], o: &mut [u32]) { for (o, p) in o.iter_mut().zip(s.chunks_exact(4)) { *o = u32::from_le_bytes([p[0], p[1], p[2], 255]); } }
 /// Pixels -> 565
 pub fn thin(s: &[u8]) -> Vec<u8> {
     let mut v = vec![0u8; s.len() / 4 * 2];
@@ -208,9 +211,11 @@ fn plain(d: &[u8], sample: i32, deep: bool) -> Option<Bmp> {
         "image/jpeg" => jpeg(d, i.w as usize, i.h as usize, s)?,
         "image/webp" => {
             if let Some(b) = photo(d, i.w as usize, i.h as usize, s) { return Some(b); }
-            let mut x = image_webp::WebPDecoder::new(std::io::Cursor::new(d)).ok()?;
+            let opaque = !i.alpha;
+            let mut x = webp_decoder(d, i.alpha)?;
             let n = if x.has_alpha() { 4 } else { 3 };
             let (w, h) = (i.w as usize, i.h as usize);
+            let line = match (n, opaque) { (3, _) => solid_line, (_, true) => opaque_line, _ => whole_line };
             // As large as it is: its colours come into the end of where its pixels go, and are read there before something else is written
             if s == 1 {
                 let mut px = vec![0u8; w * h * 4];
@@ -219,20 +224,20 @@ fn plain(d: &[u8], sample: i32, deep: bool) -> Option<Bmp> {
                 let mut row = vec![0u32; w];
                 for y in 0..h {
                     let r = &px[from + y * w * n..][..w * n];
-                    if n == 4 { whole_line(r, &mut row) } else { solid_line(r, &mut row) }
+                    line(r, &mut row);
                     for (o, p) in px[y * w * 4..][..w * 4].chunks_exact_mut(4).zip(&row) { o.copy_from_slice(&p.to_le_bytes()); }
                 }
                 let b = Bmp::with(i.w, i.h, Fmt::Rgba, px);
-                b.opaque.set(n == 3);
+                b.opaque.set(n == 3 || opaque);
                 return Some(b);
             }
             let mut px = vec![0u8; w * h * n];
             x.read_image(&mut px).ok()?;
             let mut dn = Down::new(w, h, s);
             let mut row = vec![0u32; w];
-            for r in px.chunks_exact(w * n) { if n == 4 { whole_line(r, &mut row) } else { solid_line(r, &mut row) } dn.row(&row); }
+            for r in px.chunks_exact(w * n) { line(r, &mut row); dn.row(&row); }
             let b = dn.done();
-            b.opaque.set(n == 3);
+            b.opaque.set(n == 3 || opaque);
             b
         }
         "image/gif" => gif(d, s)?,
@@ -240,6 +245,62 @@ fn plain(d: &[u8], sample: i32, deep: bool) -> Option<Bmp> {
         _ => super::dib::decode(d, s)?,
     };
     Some(b)
+}
+/// image-webp expands a lossless picture to RGBA. Without alpha it does that in a buffer of its own and copies three
+/// bytes of each pixel into ours: twice the memory for the picture. Its header has a bit that says the picture has alpha:
+/// with it set, image-webp writes the RGBA into our buffer directly. This finds the byte of that bit.
+fn opaque_lossless_flag(d: &[u8]) -> Option<(usize, u8)> {
+    if d.len() < 20 || &d[..4] != b"RIFF" || &d[8..12] != b"WEBP" { return None; }
+    let mut o = 12;
+    let mut extended = None;
+    while o + 8 <= d.len() {
+        let n = u32::from_le_bytes([d[o + 4], d[o + 5], d[o + 6], d[o + 7]]) as usize;
+        let at = o + 8;
+        match &d[o..o + 4] {
+            b"VP8X" => {
+                let flags = *d.get(at)?;
+                // animated, or already with alpha: nothing to win
+                if flags & 0x12 != 0 { return None; }
+                extended = Some((at, 0x10));
+            }
+            b"VP8L" => {
+                let flag = at + 4;
+                if *d.get(flag)? & 0x10 != 0 { return None; }
+                return extended.or(Some((flag, 0x10)));
+            }
+            b"VP8 " | b"ALPH" | b"ANIM" | b"ANMF" => return None,
+            _ => {}
+        }
+        o = at.checked_add(n)?.checked_add(n & 1)?;
+    }
+    None
+}
+/// The bytes of a file with one bit set as a decoder reads them
+struct Flipped<'a> { d: &'a [u8], at: u64, flag: Option<(usize, u8)> }
+impl Read for Flipped<'_> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        let p = match usize::try_from(self.at) { Ok(p) if p < self.d.len() => p, _ => return Ok(0) };
+        let n = out.len().min(self.d.len() - p);
+        out[..n].copy_from_slice(&self.d[p..p + n]);
+        if let Some((o, m)) = self.flag { if o >= p && o < p + n { out[o - p] |= m; } }
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+impl Seek for Flipped<'_> {
+    fn seek(&mut self, from: SeekFrom) -> std::io::Result<u64> {
+        let at = match from {
+            SeekFrom::Start(n) => n as i128,
+            SeekFrom::End(n) => self.d.len() as i128 + n as i128,
+            SeekFrom::Current(n) => self.at as i128 + n as i128,
+        };
+        self.at = u64::try_from(at).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "seek before the start"))?;
+        Ok(self.at)
+    }
+}
+fn webp_decoder<'a>(d: &'a [u8], alpha: bool) -> Option<image_webp::WebPDecoder<BufReader<Flipped<'a>>>> {
+    let flag = if alpha { None } else { opaque_lossless_flag(d) };
+    image_webp::WebPDecoder::new(BufReader::new(Flipped { d, at: 0, flag })).ok()
 }
 /// A lossy WebP that one cannot see through (vp8.rs). It is made smaller as it comes, and never is there at full size.
 fn photo(d: &[u8], w: usize, h: usize, s: usize) -> Option<Bmp> {
@@ -251,8 +312,15 @@ fn photo(d: &[u8], w: usize, h: usize, s: usize) -> Option<Bmp> {
     b.opaque.set(true);
     Some(b)
 }
-/// Does it take a few ms to make its pixels once more? Then a photo need not keep them while nobody looks at it (`Pixels::from`).
-pub fn quick(d: &[u8], mime: &str) -> bool { mime == "image/jpeg" || mime == "image/webp" && (super::vp8::find(d).is_some() || d.len() <= 1 << 20) }
+/// How many times larger than its file the pixels may be for the file to stand in for them once they go, or None if
+/// making them again takes too long (`Pixels::from_shared`). Alpha and lossless WebP are decoded in full by image-webp:
+/// up to a few megapixels still comes in time, and their files are usually a larger part of the pixels than a JPEG's.
+pub fn reuse(d: &[u8], i: &Info) -> Option<usize> {
+    if i.mime == "image/jpeg" { return Some(10); }
+    if i.mime != "image/webp" { return None; }
+    if super::vp8::find(d).is_some() { return Some(10); }
+    if d.len() <= 1 << 20 || i.w as i64 * i.h as i64 <= 4 << 20 { Some(4) } else { None }
+}
 /// Eighths, quarters and halves come out of the decoder like that: a photo of twelve megapixels that is shown small never is there at full size.
 fn jpeg(d: &[u8], w: usize, h: usize, s: usize) -> Option<Bmp> {
     use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
@@ -562,11 +630,73 @@ mod tests {
         for solid in [false, true] {
             let px = |x: usize, y: usize| if solid { 0xff00_0000 | (x * 9) as u32 | (y * 31) as u32 & 255 << 8 } else { premul(((x * 40) as u32 & 255) << 24 | 0x00ff_8000) };
             let d = encode_webp(7, 5, solid, &px).unwrap();
+            assert_eq!(info(&d).unwrap().alpha, !solid);
+            if solid {
+                assert_eq!(opaque_lossless_flag(&d), Some((24, 0x10)));
+            } else {
+                assert_eq!(opaque_lossless_flag(&d), None);
+            }
             let b = decode(&d, 1).unwrap();
             assert_eq!((b.w, b.h, b.opaque.get()), (7, 5, solid));
             let p = b.px.borrow();
             for y in 0..5 { for x in 0..7 { assert_eq!(b.get(&p, x, y), px(x as usize, y as usize)); } }
         }
+    }
+    /// Opaque lossless WebP is decoded into RGBA directly, without a temporary full-size copy, in both containers,
+    /// and still comes out opaque with the exact colours.
+    #[test]
+    fn opaque_lossless_webp() {
+        let px = |x: usize, y: usize| 0xff00_0000 | ((x * 31 + y * 7) as u32 & 255) << 16 | ((x * 11) as u32 & 255) << 8 | (y * 43) as u32 & 255;
+        let simple = encode_webp(9, 6, true, &px).unwrap();
+        let wrapped = {
+            let chunk = &simple[12..];
+            let mut o = b"RIFF".to_vec();
+            o.extend((22 + chunk.len() as u32).to_le_bytes());
+            o.extend(b"WEBP");
+            o.extend(b"VP8X");
+            o.extend(10u32.to_le_bytes());
+            o.push(0);
+            o.extend([0, 0, 0]);
+            for v in [8u32, 5u32] { o.extend([v as u8, (v >> 8) as u8, (v >> 16) as u8]); }
+            o.extend(chunk);
+            o
+        };
+        for (d, flag) in [(&simple, 24), (&wrapped, 20)] {
+            assert!(!info(d).unwrap().alpha);
+            assert_eq!(opaque_lossless_flag(d), Some((flag, 0x10)));
+            let mut x = webp_decoder(d, false).unwrap();
+            assert!(x.has_alpha());
+            assert_eq!(x.output_buffer_size(), Some(9 * 6 * 4));
+            for s in [1, 2] {
+                let b = decode(d, s).unwrap();
+                assert!(b.opaque.get());
+                let p = b.px.borrow();
+                assert_eq!((b.w, b.h), ((9 / s).max(1) as i32, (6 / s).max(1) as i32));
+                if s == 1 {
+                    for y in 0..6 { for x in 0..9 { assert_eq!(b.get(&p, x as i32, y as i32), px(x, y), "{x},{y}"); } }
+                }
+                assert!(p.chunks_exact(4).all(|q| q[3] == 255));
+            }
+        }
+    }
+    /// JPEG and lossy WebP streams give their pixels back even when big; lossless or transparent WebP only when
+    /// the file is small or the picture has at most four megapixels.
+    #[test]
+    fn webp_reuse_ratios() {
+        let info_of = |mime, w, h| Info { w, h, mime, ..Default::default() };
+        assert_eq!(reuse(&[], &info_of("image/jpeg", 4000, 3000)), Some(10));
+        assert_eq!(reuse(&[], &info_of("image/png", 4000, 3000)), None);
+        let small = vec![0u8; 1 << 20];
+        assert_eq!(reuse(&small, &info_of("image/webp", 4000, 3000)), Some(4));
+        assert_eq!(reuse(&small, &info_of("image/webp", 2048, 2048)), Some(4));
+        let large = vec![0u8; (1 << 20) + 1];
+        assert_eq!(reuse(&large, &info_of("image/webp", 2048, 2048)), Some(4));
+        assert_eq!(reuse(&large, &info_of("image/webp", 2049, 2048)), None);
+        let mut lossy = vec![0u8; 30];
+        lossy[..4].copy_from_slice(b"RIFF");
+        lossy[8..12].copy_from_slice(b"WEBP");
+        lossy[12..16].copy_from_slice(b"VP8 ");
+        assert_eq!(reuse(&lossy, &info_of("image/webp", 10_000, 10_000)), Some(10));
     }
     /// Whole lines at once are what they are pixel by pixel, for every colour with every alpha, and filters of PNG byte by byte.
     #[test]

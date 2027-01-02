@@ -105,9 +105,9 @@ pub fn register(n: &mut Nats) {
             let thin = !mask && a.z(10);
             let deep = !mask && !thin && (a.z(14) || d.i.deep);
             let small = vm.ext.fw.bmp565 && !mask && !free && !post && matches!(a.i(8), 0 | 3);
-            let (held, d_mime, long, thin, d) = (d.held, d.i.mime, d.i.w as i64 * d.i.h as i64 > LONG, thin && !d.i.alpha && !post, d.d.clone());
-            let (tight, quick) = (vm.full, image::quick(&d, d_mime));
-            let again = (long || crate::gfx::paint::EAGER.load(std::sync::atomic::Ordering::Relaxed)) && !free && !post && !thin && !mask && crop.is_none() && quick;
+            let reuse = image::reuse(&d.d, &d.i);
+            let (held, long, thin, d) = (d.held, d.i.w as i64 * d.i.h as i64 > LONG, thin && !d.i.alpha && !post, d.d.clone());
+            let (tight, again) = (vm.full, (long || crate::gfx::paint::EAGER.load(std::sync::atomic::Ordering::Relaxed)) && !free && !post && !thin && !mask && crop.is_none() && reuse.is_some());
             crate::hands::ship(vm, long, move || -> Made {
                 let end = image::end(&d);
                 let b = match image::decode_as(&d, s, deep) {
@@ -123,12 +123,14 @@ pub fn register(n: &mut Nats) {
                 if small && b.fmt == Fmt::Rgba && b.opaque.get() && np.is_none() && b.w as i64 * b.h as i64 > 128 * 128 { b = convert(&b, Fmt::Rgb565); b.lean.set(true); }
                 if tight { b.soon(); }
                 if again && end == End::Whole {
-                    let to = b.fmt;
-                    b.px.from_shared(d.clone(), Box::new(move |d| {
-                        let b = image::upright(image::decode_as(d, s, deep)?, held);
-                        let b = if b.w != w || b.h != h { resize(Rc::new(b), w, h) } else { b };
-                        Some(if to == Fmt::Rgb565 { convert(&b, to) } else { b })
-                    }));
+                    if let Some(ratio) = reuse {
+                        let to = b.fmt;
+                        b.px.from_shared(d.clone(), Box::new(move |d| {
+                            let b = image::upright(image::decode_as(d, s, deep)?, held);
+                            let b = if b.w != w || b.h != h { resize(Rc::new(b), w, h) } else { b };
+                            Some(if to == Fmt::Rgb565 { convert(&b, to) } else { b })
+                        }), ratio);
+                    }
                 }
                 (np, Some(Sole::new(b)), end)
             })?

@@ -53,7 +53,7 @@ Nothing here has a date.
 - Several cores for native code that works in short bursts (`core/src/hands.rs`).
 - Every app has its highest memory use in its first seconds. What is read or unpacked there only to be thrown away again?
 - When regions of the Java heap are emptied, the search for references opens every packed page. Marking does without that already (`core/src/moves.rs`, `visits.rs`).
-- Photos from WebP files stay in memory, because decoding one again takes too long for a frame, 40 ms for a large one. Those from JPEG files give their pixels back (`core/src/gfx/image.rs`, `paint.rs`).
+- Photos from WebP files with transparency or without loss that are both larger than four megapixels and larger than 1 MiB stay in memory, because decoding them again in full takes too long for a frame, 40 ms for a large one. Those from JPEG files and other WebP files give their pixels back (`core/src/gfx/image.rs`, `paint.rs`).
 - The tables about classes at the first start of a large app, before it is known which ones are used (`core/src/near.rs`).
 - Late pictures in heavy apps, in general: `tests/perf/smooth.sh`, and `tools/dev/late.py`.
 
