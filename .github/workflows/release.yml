@@ -116,13 +116,12 @@ jobs:
             current=v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
             [ "$tag" = "$current" ] || { echo "The tag has to be the version in host/Cargo.toml, $current."; exit 1; }
           else
-            latest=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+            latest=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
             [ -n "$latest" ] || latest=$(git tag --list 'v*' --sort=-v:refname | head -1)
             latest=${latest:-v0.0.0}
             current=$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
-            # A published run commits the version bump before the Windows check finishes. If that
-            # run fails or is canceled, main is already ahead of the latest published release.
-            # Resume that unfinished version instead of bumping past it or rewriting it.
+            # If main is already ahead of the latest published release, resume that unfinished
+            # version instead of bumping past it or rewriting it.
             if [ -n "$current" ] && [ "$current" != "${latest#v}" ] && [ "$(printf '%s\n%s\n' "${latest#v}" "$current" | sort -V | tail -1)" = "$current" ]; then
               version="$current"
               tag="v${version}"
@@ -247,7 +246,7 @@ jobs:
           ANTHROPIC_API_KEY_3: "${{ secrets.ANTHROPIC_API_KEY_3 }}"
           ANTHROPIC_MODEL: "${{ vars.ANTHROPIC_MODEL }}"
         run: |
-          prev=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1)
+          prev=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1 || true)
           args=(--tag "$TAG" --version "$VERSION" --body-out "${{ runner.temp }}/body.md" --highlights-out "${{ runner.temp }}/highlights.json")
           [ -z "$prev" ] || args+=(--previous "$prev")
           if [ "$MODE" != "dry-run" ]; then args+=(--use-ai); fi
@@ -263,10 +262,11 @@ jobs:
             git switch -c "release/$TAG"
             git add host/Cargo.toml Cargo.lock host/win/tinydroid.rc host/win/tinydroid.manifest host/win/tinydroid.o "assets/releases/$TAG" assets/releases/shared
             if git diff --cached --quiet; then
-              echo "No version or artwork changes to commit for $TAG."
-              exit 1
+              echo "Version and artwork already match $TAG; creating a release commit."
+              git commit --allow-empty -m "Release $TAG"
+            else
+              git commit -m "Release $TAG"
             fi
-            git commit -m "Release $TAG"
             git push origin "HEAD:refs/heads/release/$TAG"
           fi
           sha=$(git rev-parse HEAD)

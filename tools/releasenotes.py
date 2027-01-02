@@ -5,7 +5,8 @@ Uses Token Harbor by default with the free models deepseek-v4.1-flash:free and
 mimo-v2.6-flash:free. Tries up to three keys per provider family (the base
 variable plus _2 and _3), then Anthropic keys. Falls back to a deterministic
 changelog if no key is set, the release is a dry run, or every configured key
-and model fails. Only commits touching application paths are collected.
+and model fails. Only commits touching application paths, excluding release
+metadata-only commits, are collected.
 """
 import argparse
 import html
@@ -23,6 +24,13 @@ REPO_URL = f"https://github.com/{REPO}"
 DEFAULT_BASE = "https://tokenharbor.ai/v1"
 DEFAULT_MODELS = ["deepseek-v4.1-flash:free", "mimo-v2.6-flash:free"]
 APP_PATHS = ("core/", "host/", "java/", "web/", "apps/", "lang/")
+RELEASE_METADATA_FILES = {
+    "host/Cargo.toml",
+    "Cargo.lock",
+    "host/win/tinydroid.rc",
+    "host/win/tinydroid.manifest",
+    "host/win/tinydroid.o",
+}
 
 
 def git(*args):
@@ -48,6 +56,12 @@ def strip_title(text):
     return "\n".join(lines).strip()
 
 
+def release_metadata_only(sha):
+    files = [f for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).splitlines() if f]
+    app_files = [f for f in files if f.startswith(APP_PATHS)]
+    return bool(app_files) and all(f in RELEASE_METADATA_FILES for f in app_files)
+
+
 def collect(tag, version, prev):
     rng = commit_range(prev, tag)
     log = git("log", rng, "--no-merges", "--pretty=format:%h%x09%s%x09%b%x1e", "--", *APP_PATHS)
@@ -61,7 +75,7 @@ def collect(tag, version, prev):
             continue
         sha, subject = parts[0].strip(), parts[1].strip()
         body = parts[2].strip() if len(parts) > 2 else ""
-        if subject.startswith("Release v"):
+        if re.fullmatch(r"Release v\d+\.\d+\.\d+", subject) or release_metadata_only(sha):
             continue
         commits.append({"sha": sha, "subject": subject, "body": body[:800]})
     diff_range = f"{prev}..HEAD" if prev else "HEAD~20..HEAD"
