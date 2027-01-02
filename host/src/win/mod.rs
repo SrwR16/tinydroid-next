@@ -371,7 +371,12 @@ unsafe extern "system" fn watch(main: *mut std::ffi::c_void) -> u32 {
         let ok = GetThreadContext(main, c as *mut Context) != 0;
         let at = Place { rip: *((c + 0xf8) as *const usize), rsp: *((c + 0x98) as *const usize) };
         // what stands still does not change its stack; nothing it holds is needed to write this down
-        if ok { FOREIGN.store(!image().contains(&at.rip) && !code::inside(at.rip), Ordering::Relaxed); last_line(format_args!("no turn of the device for {} seconds, at {at}\n", still / 2)); }
+        if ok {
+            FOREIGN.store(!image().contains(&at.rip) && !code::inside(at.rip), Ordering::Relaxed);
+            // a slow turn is worth a line, but only a real stall is trouble for the self-check
+            if slow { last_line(format_args!("the device was busy for {} seconds, at {at}\n", still / 2)); }
+            else { last_line(format_args!("no turn of the device for {} seconds, at {at}\n", still / 2)); }
+        }
         ResumeThread(main);
         // it may have got on while somebody was thinking about the answer
         if still % most == 0 && window::stuck() && BEAT.load(Ordering::Relaxed) == b { if shown { broke(&at); finish(STUCK); } TerminateProcess(GetCurrentProcess(), 5); }
