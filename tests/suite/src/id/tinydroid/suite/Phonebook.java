@@ -126,6 +126,9 @@ class Phonebook {
             }
             eq(ask(s, want(s, permission.RECORD_AUDIO), "Allow"), "7[0]");
             eq(s.checkSelfPermission(permission.RECORD_AUDIO), PackageManager.PERMISSION_GRANTED);
+            boolean locationDenied = false;
+            try { s.getSystemService(android.location.LocationManager.class).getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER); } catch (SecurityException e) { locationDenied = true; }
+            eq(locationDenied, true);
             eq(ask(s, want(s, permission.ACCESS_FINE_LOCATION, permission.ACCESS_COARSE_LOCATION), "Allow"), "7[0, 0]");
             eq(s.checkSelfPermission(permission.ACCESS_FINE_LOCATION), PackageManager.PERMISSION_GRANTED);
             eq(s.shouldShowRequestPermissionRationale(permission.READ_CONTACTS), false);

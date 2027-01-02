@@ -34,6 +34,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | Script | What it checks |
 |---|---|
 | `P=quick tests/suite.sh` | the runtime from the inside, by an app that calls it (`tests/suite`), then web pages, and an image that knows only English and Indonesian; `WEB=0` leaves those two out |
+| `P=quick tests/fake-hardware.sh` | the suite's microphone, camera and location tests with fixed fixtures, so they run without real hardware |
 | `P=quick tests/one.sh` | one device per computer: a second start, changes of the app while others try, a killed device, starts from other namespaces, two tabs of a browser, and on GitHub the Windows program under Wine; none starts in Docker or in a virtual machine |
 | `tests/adb.sh target/quick/tinydroid image` | the real `adb` against the device |
 | `tests/queries.sh target/quick/tinydroid image` | which other apps an app sees by the `<queries>` of its manifest: by name, by what they open and by their providers, whoever is asked, and also when one comes, changes or goes meanwhile |
@@ -91,6 +92,9 @@ These variables make rare paths common. `all.sh` uses some of them for `suite2` 
 | `TINYDROID_ALONE=0` | a thread in a system service is protected from the others for so many microseconds, not for 3 ms. Together with short slices this shows what lacks a lock |
 | `TINYDROID_SLOW=8` | every file takes 8 ms to open for the first time |
 | `TINYDROID_STRICT_HEAP=1` | every block of native memory is checked when it is freed |
+| `TINYDROID_FAKE_HARDWARE=1` | microphone, camera and location come from fixed fixtures instead of the computer's devices; a comma-separated list of `mic`, `camera` and `location` turns on only those, and `0` or unset uses the real devices |
+
+The fixtures are in `host/src/hardware.rs`. The microphone is a 256-sample ramp, the camera a 64x48 picture whose brightness rises from left to right, and the location is at latitude -6.25, longitude 106.75 with accuracy 15. `tests/fake-hardware.sh` starts the suite with `TINYDROID_FAKE_HARDWARE=1` and `--prop debug.hardware=1`, which makes the hardware tests check those exact samples, frames and coordinates.
 
 [architecture.md](architecture.md) explains what most of them are about.
 
